@@ -8,7 +8,7 @@
 
 > 当前版本使用 InsightFace `buffalo_sc.zip` 官方模型包中的一对权重：**SCRFD `det_500m.onnx`**（人脸检测 + 五点关键点）与 **ArcFace `w600k_mbf.onnx`**（人脸特征）。官方下载来源为 `https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip`（解压后取其中的 `det_500m.onnx` 与 `w600k_mbf.onnx`）。下载后仍请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
 >
-> 另附本仓库在 2026-12-22 / 2026-12-26 对旧 YOLO 检测权重的**历史本机实测记录**（见 6.5 节，不含权重文件）与离线评测结果（[docs/EVALUATION.md](EVALUATION.md)）作为排错参考；这些数字**基于旧 YOLO 检测模型，切换为 SCRFD 后尚未重测**。实测记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
+> 另附本仓库在 2026-12-22 / 2026-12-26 对旧 YOLO 检测权重的**历史本机实测记录**（见 6.5 节，不含权重文件）与离线评测结果（[docs/EVALUATION.md](EVALUATION.md)）作为排错参考；离线评测（LFW 1:1、开放集 1:N、CPU/GPU benchmark）已按 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx` 于 2026-12-28 重测（见 6.5 节“SCRFD 重测结果”与 EVALUATION 第 5 章），6.5 节保留的旧 YOLO 本机记录为历史数据、本次未重跑。实测记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
 
 ---
 
@@ -59,7 +59,7 @@ config/config.yaml
 | 分值约定 | 输出的 score **直接作为置信度**（无 objectness、无再 sigmoid），与 `models.detector.conf_threshold` 比较（`score >= conf_threshold`） | — |
 | 关键点 | 每人脸 5 个关键点（`left_eye, right_eye, nose, left_mouth, right_mouth`，图像视角），供 ArcFace 对齐使用 | SCRFD 原始输出顺序即规范顺序（见 2.3）；如使用其它顺序的模型，通过 `keypoint_order` 声明 |
 
-检测后处理（固定行为，无需配置）：按 `models.detector.conf_threshold`（默认 `0.5`）过滤 → 三个 stride 合并并按分数降序 → 贪心 NMS（IoU 阈值 `models.detector.nms_iou`，默认 `0.4`，与 InsightFace `nms_thresh=0.4` 一致）→ 最多保留 `models.detector.max_detections`（默认 `20`）个目标；框与关键点坐标统一除以缩放系数 `det_scale` 反映射回原图像素。
+检测后处理（固定行为，无需配置）：按 `models.detector.conf_threshold`（默认 `0.5`）过滤 → 三个 stride 合并并按分数降序 → 贪心 NMS（IoU 阈值 `models.detector.nms_iou`，默认 `0.4`，与 InsightFace `nms_thresh=0.4` 一致；框面积与交集均按 InsightFace 官方含端点口径 `(x2-x1+1)*(y2-y1+1)` 计算，`IoU <= iou_threshold` 保留）→ 最多保留 `models.detector.max_detections`（默认 `20`）个目标；框与关键点坐标统一除以缩放系数 `det_scale` 反映射回原图像素。
 
 > **旧 YOLO 权重迁移提示**：旧版 `yolov8n-face.onnx` / `yolo11n-face.onnx` 等 YOLO 权重**不再受支持**（`yolo*` 检测器与 `yolov8-face-kpt20` / `yolov5-face-kpt16` 输出布局已移除）。升级时请：
 >
@@ -154,7 +154,7 @@ models:
     file: null                      # 留空 = 以 manifest 为准；填写时必须与 manifest.file 完全一致
     input_size: 640                 # 必须与 manifest.detector.input.shape 的边长一致
     conf_threshold: 0.5             # 检测置信度阈值（需按实际权重校准）
-    nms_iou: 0.4                    # 贪心 NMS 的 IoU 阈值，默认 0.4（与 InsightFace nms_thresh=0.4 一致）
+    nms_iou: 0.4                    # 贪心 NMS 的 IoU 阈值，默认 0.4（与 InsightFace nms_thresh=0.4 一致；面积与交集按含端点 +1 口径）
     max_detections: 20
   embedder:
     file: null                      # 留空 = 以 manifest 为准；填写时必须与 manifest.file 完全一致
@@ -446,7 +446,7 @@ uv run python -m face_access.inference
 
 ### 6.5 参考清单配置与实测结果（含旧 YOLO 历史数据）
 
-> **状态说明**：检测模型已由 YOLO 切换为 SCRFD `det_500m.onnx`（模型清单 schema v2）。下面“SCRFD + ArcFace 参考清单”对应当前代码；原有的清单与所有实测结果均为**基于旧 YOLO 检测的历史数据**（CPU 2026-12-22，GPU 2026-12-26），切换检测模型后**尚未重新实测**，数字不可直接对应当前 SCRFD 版本，待重测后更新。
+> **状态说明**：检测模型已由 YOLO 切换为 SCRFD `det_500m.onnx`（模型清单 schema v2）。下面“SCRFD + ArcFace 参考清单”对应当前代码；离线评测已按 SCRFD + ArcFace 于 2026-12-28 重测（见下方“SCRFD 重测结果”与 [docs/EVALUATION.md](EVALUATION.md) 第 5 章）。本节保留的旧 YOLO 检测期本机记录（CPU 2026-12-22，GPU 2026-12-26，含 mp4 双进程联调与 USB 摄像头端到端功能验证）为**历史数据、本次未重跑**，仅作流程与排错对照，数字不代表当前 SCRFD 版本。
 >
 > 以下均为项目维护者在开发机上的记录，**不是仓库附带资产**：实测用的 `models/manifest.json` 与权重文件均在仓库外或已被 `.gitignore` 忽略，未入库；本文不提供任何下载直链。你仍需自行准备权重、核对规格与许可，并生成自己的 `models/manifest.json`。本节仅作选型与排错参考，不构成对任何第三方权重许可或规格的保证。
 
@@ -574,11 +574,19 @@ uv run python -m face_access.inference
 
 历史要点（旧 YOLO）：detector 溯源为 Ultralytics YOLOv8 系社区转换权重，可能受 AGPL-3.0 约束，仅限个人学习非商业使用；输出布局为 `yolov8-face-kpt20`，20 通道含 5 个关键点。该权重已不再受支持，请删除并改用 `det_500m.onnx`。
 
-#### 实测结果（以下均为旧 YOLO 检测期的历史数据，待重测）
+#### SCRFD 重测结果（2026-12-28，当前版本）
 
-> 下列环境、流程与数字记录于旧 YOLO 检测模型时期，**不代表当前 SCRFD 版本**，仅作流程参考；切换为 SCRFD 后需按文末“待重测清单”重新验证并更新。
+> 以下为 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx`（schema v2 清单）的重测摘要，完整口径、阈值扫描与失败原因分布见 [docs/EVALUATION.md](EVALUATION.md) 第 5 章。评测环境：Windows 11、`.venv` CPython 3.14.11、`onnxruntime-gpu` 1.32.0（CUDA 13 / cuDNN 9 运行库）、NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）；`CUDAExecutionProvider` 实测生效（`dropped_providers=[]`、`fell_back_to_cpu=false`）。结果 JSON 输出在仓库外 `D:\face-access-datasets\eval-out-scrfd\`。
 
-**历史实测环境**：Windows 11，`.venv` CPython 3.14.11，OpenCV 5.1.0。CPU 记录（2026-12-22）使用 `onnxruntime` 1.32.0（`CPUExecutionProvider`）；GPU 补充记录（2026-12-26）使用 `onnxruntime-gpu` 1.32.0（`CUDAExecutionProvider`，CUDA 13 / cuDNN 9 运行库），GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB），详见第 7 章与 [docs/EVALUATION.md](EVALUATION.md) 第 1 章。权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**。
+- **性能基准（`benchmark`，100 张 LFW，640 输入）**：CPU 组 detect 均值 40.98 ms / p95 55.57 ms、align+embed 21.70 / 30.37 ms、合计 62.57 / 82.36 ms（15.98 帧/秒）；GPU 组 detect 13.20 / 16.44 ms、align+embed 3.54 / 5.13 ms、合计 16.72 / 21.71 ms（59.80 帧/秒）。均值加速比约检测 3.1×、对齐+嵌入 6.1×、合计 3.7×。100 张均检出人脸，99 张完成对齐与嵌入。
+- **LFW 1:1（6,000 对）**：关闭质量门控（`off`）可评估 5,963 对，阈值 0.45 下准确率 0.9368、TAR 0.8735、FAR 0、FRR 0.1265、EER 0.0426（阈值 0.119），10 折交叉验证合并准确率 0.9742；开启运行时质量门控（`runtime`）可评估 3,501 对，准确率 0.9574、TAR 0.9155、FAR 0、FRR 0.0845、EER 0.0058（阈值 0.191），10 折交叉验证合并准确率 0.9951。失败图片理由与阈值扫描见 EVALUATION 5.2 节。
+- **开放集 1:N（423 注册身份 / 5,326 未注册身份）**：`runtime` 口径（开启质量门控）Rank-1 均为 0.9989（每身份注册 1 张 / 3 张），阈值 0.45 下 FAR 0、误识别率 0.0006 / 0.0008；`pure` 口径（跳过质量门控）Rank-1 为 0.9637 / 0.9537，阈值 0.45 下 FAR 0.0020 / 0.0070、误识别率 0.0051 / 0.0295，且推荐阈值无安全解（存在高分冒充）。
+- **真实权重与探针**：SCRFD 运行时加载、对齐与 ArcFace 512 维嵌入流程通过（本地真实权重冒烟）；640×480 暗光 + 低头 + 眼镜探针帧最高检测分 0.3454（默认 `conf_threshold=0.5` 下 0 检出），属质量门控预期行为，不建议下调默认阈值。
+- **本次未重跑**：旧的 mp4 文件源双进程端到端联调、USB 摄像头端到端功能验证（[docs/EVALUATION.md](EVALUATION.md) 5.4 节）与推理服务运行期 `/internal/health` 耗时观测均为旧 YOLO 历史记录；SCRFD 下的端到端链路、Linux 目标机与真机 RTSP/IPC 摄像头仍待验证（见 EVALUATION 6.3 节与 issue #13）。
+
+#### 历史实测结果（旧 YOLO 检测期，本次未重跑）
+
+> 下列环境、流程与数字记录于旧 YOLO 检测模型时期（CPU 2026-12-22，GPU 2026-12-26），**不代表当前 SCRFD 版本**，仅作流程与排错参考。**历史实测环境**：Windows 11，`.venv` CPython 3.14.11，OpenCV 5.1.0。CPU 记录（2026-12-22）使用 `onnxruntime` 1.32.0（`CPUExecutionProvider`）；GPU 补充记录（2026-12-26）使用 `onnxruntime-gpu` 1.32.0（`CUDAExecutionProvider`，CUDA 13 / cuDNN 9 运行库），GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB），详见第 7 章与 [docs/EVALUATION.md](EVALUATION.md) 第 1 章。权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**。
 
 1. **冒烟测试（旧 YOLO）**：`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` → **3 passed**（不再 skip）：清单与 providers、检测器合成图、嵌入器归一化向量。
 2. **端到端联调（旧 YOLO，CPU EP）**（仓库外临时目录；播放由一张公有领域人像合成的本地 mp4 文件源；真实 SQLite + Alembic；Web 与推理服务双进程 HTTP 联调）：
@@ -604,22 +612,11 @@ uv run python -m face_access.inference
    - LFW 1:1 验证（6,000 对）与开放集 1:N（注册 1 张/人、3 张/人，运行时质量门控与跳过门控两口径对照）的完整结果、口径与局限见 [docs/EVALUATION.md](EVALUATION.md)；默认阈值 `0.45` 仍为占位值，未据评测结果改动。
    - Windows 实测启用步骤见 7.1.1 节，复现命令见 [docs/EVALUATION.md](EVALUATION.md) 第 4 章。
 
-#### 待重测清单（切换 SCRFD 后）
-
-以下项目在切换为 SCRFD `det_500m.onnx` 后**尚未重跑**，结果待重测后回填本节与 [docs/EVALUATION.md](EVALUATION.md)：
-
-- `uv run python scripts/verify_models.py --runtime`（9 输出名、末维与零输入派生形状核对）；
-- `uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`（真实权重冒烟测试）；
-- `uv run python scripts/evaluate_recognition.py lfw-verify --dataset-dir <LFW 目录>`；
-- `uv run python scripts/evaluate_recognition.py open-set --dataset-dir <数据集目录>`；
-- `uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100`（CPU 与 GPU 两组 EP）；
-- 双进程端到端联调（本地 mp4 文件源）与 `detect_fps: 5` 预算下的 CPU 耗时（SCRFD 预处理为等比缩放 + 零填充，默认 `nms_iou` 由 0.45 调整为 0.4）。
-
 ---
 
 ## 7. 可选 GPU（NVIDIA RTX 4060）与执行器回退
 
-> 实测状态（2026-12-26，**基于旧 YOLO 检测模型的历史数据，切换为 SCRFD 后待重测**）：CPU 与 GPU 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计约 12.6 ms/张（CPU 约 119.5 ms/张，约 9.5 倍，见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。以上耗时数字为旧 YOLO 检测模型的历史数据，当前 SCRFD 版本待重测。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
+> 实测状态（2026-12-28，SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx`）：CPU 与 GPU 离线 benchmark 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计均值 16.72 ms/张、p95 21.71 ms（59.80 帧/秒），CPU 组 62.57 ms/张、p95 82.36 ms（15.98 帧/秒），合计约 3.7 倍加速（见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。GPU 下的完整 Web + 推理 + 摄像头端到端链路尚未验证（见 6.5 节“本次未重跑”）。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
 
 ### 7.1 安装互斥的 ONNX Runtime extra
 
