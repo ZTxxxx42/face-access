@@ -428,7 +428,8 @@ class DetectorConfig(BaseModel):
     file: str | None = None
     input_size: int = Field(default=640, ge=32, le=4096)
     conf_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    nms_iou: float = Field(default=0.45, ge=0.0, le=1.0)
+    # 默认 0.4，与 InsightFace SCRFD nms_thresh=0.4 保持一致
+    nms_iou: float = Field(default=0.4, ge=0.0, le=1.0)
     max_detections: int = Field(default=20, ge=1, le=1000)
 
     @field_validator("file", mode="before")

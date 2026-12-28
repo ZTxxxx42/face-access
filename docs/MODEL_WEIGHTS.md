@@ -6,9 +6,9 @@
 - 相关文档：[docs/DESIGN.md](DESIGN.md) 第 8 章（模型资产清单与校验）、[ADR-0006](adr/0006-model-weights-license.md)（权重不入库与许可边界）、[models/manifest.example.json](../models/manifest.example.json)（清单模板）。
 - 实现约定以代码为准：清单字段解析见 `src/face_access/infrastructure/vision/model_manifest.py`，加载与运行时校验见 `src/face_access/infrastructure/vision/loader.py`，执行器选择见 `src/face_access/infrastructure/vision/onnx_session.py`。
 
-> 本文不提供任何权重下载直链，也不保证某个第三方权重的输入输出规格。候选权重需自行核实：下载后请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
+> 当前版本使用 InsightFace `buffalo_sc.zip` 官方模型包中的一对权重：**SCRFD `det_500m.onnx`**（人脸检测 + 五点关键点）与 **ArcFace `w600k_mbf.onnx`**（人脸特征）。官方下载来源为 `https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip`（解压后取其中的 `det_500m.onnx` 与 `w600k_mbf.onnx`）。下载后仍请用 ONNX 工具（如 `onnx`、Netron、`onnxruntime`）核对输入输出名称、形状、通道布局、关键点顺序与许可证，再据实填写 `models/manifest.json`。**清单与实际权重不一致时，启动校验会失败或识别结果错误。**
 >
-> 另附本仓库在 2026-12-22 / 2026-12-26 对一组实际权重的**本机实测记录**（见 6.5 节，不含权重文件与下载直链）与离线评测结果（[docs/EVALUATION.md](EVALUATION.md)）作为选型与排错参考；该记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
+> 另附本仓库在 2026-12-22 / 2026-12-26 对旧 YOLO 检测权重的**历史本机实测记录**（见 6.5 节，不含权重文件）与离线评测结果（[docs/EVALUATION.md](EVALUATION.md)）作为排错参考；这些数字**基于旧 YOLO 检测模型，切换为 SCRFD 后尚未重测**。实测记录不是仓库附带资产，权重与 `models/manifest.json` 仍须由你自行准备并核对许可证。
 
 ---
 
@@ -29,16 +29,17 @@ config/config.yaml
 
 ### 1.2 许可证警示
 
-| 模型类别 | 候选来源 | 可能适用的许可 | 对本项目的含义 |
+| 模型类别 | 当前来源 | 可能适用的许可 | 对本项目的含义 |
 | --- | --- | --- | --- |
-| 人脸检测（YOLO face ONNX） | 基于 Ultralytics YOLOv8 / YOLO11 训练的社区人脸权重（如 `yolov8n-face`、`yolo11n-face` 一类） | 代码与由其导出的权重通常受 **AGPL-3.0** 约束 | 与仓库 MIT 声明存在潜在冲突；公开分发、对外提供服务或商业使用前必须核实并处理 |
-| 人脸特征（ArcFace 类 ONNX） | InsightFace 系模型（如 MobileFaceNet / `w600k_mbf` 类）或其他开源 ArcFace 权重 | InsightFace 代码为 MIT，但官方预训练权重可能标注**仅限非商业研究** | 同样需逐个核实权重发布页的实际许可条款 |
+| 人脸检测（SCRFD ONNX） | InsightFace 官方模型包 `buffalo_sc.zip` 中的 `det_500m.onnx` | InsightFace 代码为 MIT，但官方预训练权重可能标注**仅限非商业研究** | 与特征模型为官方配对组合；商用、对外分发或对外提供服务前必须重新核实并处理 |
+| 人脸特征（ArcFace 类 ONNX） | 同属 `buffalo_sc.zip` 的 `w600k_mbf.onnx`（或其他开源 ArcFace 权重） | 同上：官方预训练权重可能标注**仅限非商业研究** | 同样需逐个核实权重发布页的实际许可条款 |
 
 - 本项目定位为**个人学习与工程实践（非商业用途）**，这是 ADR-0006 接受候选权重许可边界的前提。
 - **商用、对外分发或对外提供服务前**，必须重新核实每个权重的许可，替换为许可兼容的权重或取得授权，并新写 ADR 取代 ADR-0006。
 - 在 `models/manifest.json` 的 `license_note` 中记录你核实到的许可结论，在 `source_url` 中记录实际下载来源，便于日后追溯。
-- 不要凭本文或候选名称推断许可；以权重发布方页面与实际附带文件为准。
-- 一组实际核实的参考权重及其实测结论见 6.5 节；其中同样只记录来源类别与许可风险，不提供下载直链。
+- 不要凭本文或模型名称推断许可；以权重发布方页面与实际附带文件为准。
+- 旧版使用的 YOLO 系社区人脸检测权重（`yolov8n-face.onnx`、`yolo11n-face.onnx` 等，通常受 Ultralytics **AGPL-3.0** 约束）已被 SCRFD 取代，**不再受支持**：代码中已移除 YOLO 检测器与对应输出布局，旧权重无法加载。迁移步骤见 2.1 节末尾。
+- InsightFace `buffalo_sc` 权重的参考清单与历史实测结论见 6.5 节。
 
 ---
 
@@ -50,22 +51,30 @@ config/config.yaml
 
 | 项目 | 约定 | 说明 |
 | --- | --- | --- |
-| 候选来源 | 基于 Ultralytics YOLOv8 / YOLO11 的人脸检测权重导出的 ONNX（常见社区名称如 `yolov8n-face`、`yolo11n-face`） | 需自行核对实际输入输出规格与许可证。也可在开发机用 Ultralytics 导出：`format=onnx, imgsz=640, opset=17, simplify=True, dynamic=False`（导出依赖属于 `export` extra，运行时不含 PyTorch / Ultralytics） |
-| 示例文件名 | `yolo11n-face.onnx` | 取自 `models/manifest.example.json` 的示例值，可替换为实际文件名，但需同步修改清单 |
-| 输入 | `1×3×640×640`，NCHW，RGB，float32，像素值 `0~1`，letterbox 等比缩放、灰边填充 `114` | 代码按 manifest 的 `input` 规格做预处理；输入边长须与 `models.detector.input_size` 一致 |
-| 输出布局 | `yolov8-face-kpt20`：20 通道 = 4 框（`cx, cy, w, h`）+ 1 类别分数 + 5 个关键点 ×（`x, y, conf`）；`yolov5-face-kpt16`：16 通道 = 4 框 + 1 objectness + 1 类别分数 + 5 个关键点 ×（`x, y`） | 通道顺序与是否含 objectness 必须按实际导出核对，并在 manifest 中选择对应 `layout` |
-| 输出形状 | 典型为 `(1, 20, 8400)`（或 `(1, 16, 8400)`）；若导出为 `(1, 8400, C)` 也可识别 | `manifest.output.shape` 必须与 ONNX 实际输出形状**完全一致** |
-| 分值约定 | 解码器假定类别分数已过 sigmoid，位于 `[0, 1]`，不再重复做 sigmoid | 若权重输出的是原始 logits，分数阈值与 NMS 会失真，需核对导出设置 |
-| 关键点 | 每人脸 5 个关键点，供 ArcFace 对齐使用 | 顺序见 2.3；与模型实际顺序不一致时通过 `keypoint_order` 声明 |
+| 来源 | InsightFace 官方模型包 `buffalo_sc.zip` 中的 **SCRFD `det_500m.onnx`**（与 `w600k_mbf.onnx` 为官方配对组合）：`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip` | 参考权重文件大小 `2524817` 字节，sha256 `5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a`（以你下载的文件为准，校验时须一致）。官方可能标注仅限非商业研究，见 1.2 节 |
+| 示例文件名 | `det_500m.onnx` | 取自 InsightFace `buffalo_sc.zip`；`models/manifest.example.json` 使用占位输出名，实际清单须填该模型的真实输出名（见 5.2、5.4） |
+| 输入 | ORT 元数据声明 `input.1` 形状为 `[1, 3, '?', '?']`（动态高/宽）；运行时按清单 `input.shape` 的方形尺寸（默认 `[1, 3, 640, 640]`）送入 float32 NCHW blob | 预处理固定为：BGR→RGB，**等比缩放 + 右下零填充（填充值 0，非 114 灰边、非拉伸）**，归一化 `(x - 127.5) / 128`（`normalize: "minus127.5_div128"`）。输入边长须与 `models.detector.input_size` 一致 |
+| 输出布局 | `scrfd-kps9`：共 **9 个输出**，分布在 3 个 stride（`strides: [8, 16, 32]`，每个 stride `num_anchors: 2`）上，按名字取用：<br>- scores：`443`（stride 8）、`468`（16）、`493`（32），形状 `[N, 1]`<br>- bboxes：`446`（8）、`471`（16）、`496`（32），形状 `[N, 4]`，为到 anchor 中心的距离 `(l, t, r, b)`<br>- keypoints：`449`（8）、`474`（16）、`499`（32），形状 `[N, 10]`，为 5 个关键点相对 anchor 中心的偏移 `(dx, dy) × 5` | 输出名必须与 ONNX 实际输出名一致，并在清单 `output.names` 中按 `scores` / `bboxes` / `keypoints` 三组分别声明（每组 3 个，全局唯一）。ORT 声明的 N 为 640×640 输入时的值：`12800`（stride 8）、`3200`（16）、`800`（32）；动态输入时实际 N 随输入尺寸变化，计算式为 `n = (input_h // stride) * (input_w // stride) * num_anchors` |
+| 输出形状（640 输入） | scores：`443 [12800, 1]`、`468 [3200, 1]`、`493 [800, 1]`；bboxes：`446 [12800, 4]`、`471 [3200, 4]`、`496 [800, 4]`；keypoints：`449 [12800, 10]`、`474 [3200, 10]`、`499 [800, 10]`（均为 2 维，无 batch 维；加载器亦接受首维为 1 的 3 维形式） | 运行时按输出的末维核对 1 / 4 / 10，不比对 N（因模型声明的是 640 输入时的 N）；零输入试跑时按上述公式核对实际形状 |
+| 分值约定 | 输出的 score **直接作为置信度**（无 objectness、无再 sigmoid），与 `models.detector.conf_threshold` 比较（`score >= conf_threshold`） | — |
+| 关键点 | 每人脸 5 个关键点（`left_eye, right_eye, nose, left_mouth, right_mouth`，图像视角），供 ArcFace 对齐使用 | SCRFD 原始输出顺序即规范顺序（见 2.3）；如使用其它顺序的模型，通过 `keypoint_order` 声明 |
 
-检测后处理（固定行为，无需配置）：按 `models.detector.conf_threshold` 过滤，IoU 超过 `models.detector.nms_iou` 抑制，最多保留 `models.detector.max_detections` 个目标；坐标反映射回原图像素。
+检测后处理（固定行为，无需配置）：按 `models.detector.conf_threshold`（默认 `0.5`）过滤 → 三个 stride 合并并按分数降序 → 贪心 NMS（IoU 阈值 `models.detector.nms_iou`，默认 `0.4`，与 InsightFace `nms_thresh=0.4` 一致）→ 最多保留 `models.detector.max_detections`（默认 `20`）个目标；框与关键点坐标统一除以缩放系数 `det_scale` 反映射回原图像素。
+
+> **旧 YOLO 权重迁移提示**：旧版 `yolov8n-face.onnx` / `yolo11n-face.onnx` 等 YOLO 权重**不再受支持**（`yolo*` 检测器与 `yolov8-face-kpt20` / `yolov5-face-kpt16` 输出布局已移除）。升级时请：
+>
+> 1. 删除 `models/` 下的旧 YOLO 检测权重；
+> 2. 从 InsightFace `buffalo_sc.zip` 取出 `det_500m.onnx`（以及若尚未放置的 `w600k_mbf.onnx`）放入 `models/`；
+> 3. 按 5.1 ~ 5.4 节把 `models/manifest.json` 改写为 **schema v2**（旧 `schema_version: 1` 清单会被明确拒绝，错误信息会提示参照本文重新生成）；
+> 4. 运行 `uv run python scripts/verify_models.py --runtime` 与 `uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` 确认；
+> 5. 若本地 `config/config.yaml` 显式写了旧的 `models.detector.nms_iou: 0.45`，可按需改为 `0.4` 或删除该键使用新默认值。特征模型（embedder）未变时，已注册的人脸模板继续有效，无需重新注册。
 
 ### 2.2 人脸特征模型（embedder）
 
 | 项目 | 约定 | 说明 |
 | --- | --- | --- |
-| 候选来源 | 轻量 ArcFace 类模型（MobileFaceNet 或类似 `w600k_mbf` 的 512 维模型）的 ONNX 导出或官方 ONNX | 需自行核对实际输入输出规格、预处理与许可证 |
-| 示例文件名 | `arcface-mobilefacenet.onnx` | 取自 `models/manifest.example.json` 的示例值，可替换为实际文件名 |
+| 来源 | InsightFace 官方模型包 `buffalo_sc.zip` 中的 **ArcFace `w600k_mbf.onnx`**（512 维），或其他开源 ArcFace 类 512 维模型 | 参考权重文件大小 `13616099` 字节，sha256 `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`；官方可能标注仅限非商业研究，见 1.2 节 |
+| 示例文件名 | `arcface-mobilefacenet.onnx`（`models/manifest.example.json` 模板占位）；实际推荐使用 `w600k_mbf.onnx`（见 6.5 节参考清单） | 可替换为实际文件名，但需同步修改清单 |
 | 输入 | `1×3×112×112`，NCHW，RGB，float32，归一化 `(x - 127.5) / 127.5` | 清单解析器硬性要求输入形状恰为 `[1, 3, 112, 112]`，`layout` 仅支持 `NCHW`，`color` 仅支持 `RGB`，`normalize` 目前仅支持 `minus127.5_div127.5` |
 | 输出 | `(1, D)` float32，常见 `D = 512` | `D` 必须等于 manifest 的 `embedding_dim` 且与 `output.shape[1]` 一致 |
 | L2 归一化 | 程序**一律再次做 L2 归一化**；`l2_normalized` 仅用于说明模型自身是否已归一化 | 模长过小或含 NaN / Inf 会抛出 `EmbeddingError` |
@@ -103,10 +112,12 @@ left_eye, right_eye, nose, left_mouth, right_mouth
    ```text
    models/
    ├── manifest.example.json        # 仓库自带模板（入库）
-   ├── manifest.json                # 由你复制并填写（不入库）
-   ├── yolo11n-face.onnx            # 示例文件名，以实际为准（不入库）
-   └── arcface-mobilefacenet.onnx   # 示例文件名，以实际为准（不入库）
+   ├── manifest.json                # 由你复制并填写（不入库，schema v2）
+   ├── det_500m.onnx                # SCRFD 检测权重（不入库）
+   └── w600k_mbf.onnx               # ArcFace 特征权重（不入库）
    ```
+
+   文件名可自定，但须与 `manifest.json` 的 `file` 字段一致（参考清单见 6.5 节）。
 
 2. 复制清单模板并修改：
 
@@ -116,7 +127,7 @@ left_eye, right_eye, nose, left_mouth, right_mouth
 
    实际 `models/manifest.json` 已被 `.gitignore` 忽略，禁止提交入库。
 
-3. `manifest.file` 必须是相对 `models_dir` 的 POSIX 风格路径（用 `/` 分隔），不能是绝对路径、不能含盘符、反斜杠、`.` 或 `..`。两个权重直接放在模型目录下时，填文件名即可（如 `yolo11n-face.onnx`）。一般不建议放子目录；如确需分组，可写 `detector/yolo11n-face.onnx`，但目录必须真实存在。
+3. `manifest.file` 必须是相对 `models_dir` 的 POSIX 风格路径（用 `/` 分隔），不能是绝对路径、不能含盘符、反斜杠、`.` 或 `..`。两个权重直接放在模型目录下时，填文件名即可（如 `det_500m.onnx`）。一般不建议放子目录；如确需分组，可写 `detector/det_500m.onnx`，但目录必须真实存在。
 
 ### 3.2 配置中的模型目录与路径（重要）
 
@@ -132,7 +143,7 @@ app:
   # 相对路径相对 config.yaml 所在目录解析；也可写绝对路径
   models_dir: ../models
   # Windows 绝对路径示例（YAML 建议用正斜杠或加引号）：
-  # models_dir: "C:/Users/你的用户名/Desktop/YOLO图像识别/models"
+  # models_dir: "C:/Users/你的用户名/face-access/models"
 
 models:
   manifest_path: null               # 默认 {models_dir}/manifest.json
@@ -143,7 +154,7 @@ models:
     file: null                      # 留空 = 以 manifest 为准；填写时必须与 manifest.file 完全一致
     input_size: 640                 # 必须与 manifest.detector.input.shape 的边长一致
     conf_threshold: 0.5             # 检测置信度阈值（需按实际权重校准）
-    nms_iou: 0.45
+    nms_iou: 0.4                    # 贪心 NMS 的 IoU 阈值，默认 0.4（与 InsightFace nms_thresh=0.4 一致）
     max_detections: 20
   embedder:
     file: null                      # 留空 = 以 manifest 为准；填写时必须与 manifest.file 完全一致
@@ -167,28 +178,28 @@ models:
 
 ```powershell
 # 查看文件字节数
-Get-Item .\models\yolo11n-face.onnx | Select-Object Name, Length
+Get-Item .\models\det_500m.onnx | Select-Object Name, Length
 
 # 计算 SHA256（默认输出大写，转小写以符合清单要求）
-(Get-FileHash .\models\yolo11n-face.onnx -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\models\det_500m.onnx -Algorithm SHA256).Hash.ToLower()
 
 # 一步打印清单所需的两项
-$f = ".\models\yolo11n-face.onnx"
+$f = ".\models\det_500m.onnx"
 "size_bytes = $((Get-Item $f).Length)"
 "sha256     = $((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())"
 
 # 也可用系统自带 certutil（输出为小写，去掉空格后使用）
-certutil -hashfile .\models\yolo11n-face.onnx SHA256
+certutil -hashfile .\models\det_500m.onnx SHA256
 ```
 
 ### Linux / macOS
 
 ```bash
-stat -c '%s %n' models/yolo11n-face.onnx    # macOS 可用: stat -f '%z %N' models/yolo11n-face.onnx
-sha256sum models/yolo11n-face.onnx
+stat -c '%s %n' models/det_500m.onnx    # macOS 可用: stat -f '%z %N' models/det_500m.onnx
+sha256sum models/det_500m.onnx
 
 # 一步打印清单所需的两项
-f=models/yolo11n-face.onnx
+f=models/det_500m.onnx
 echo "size_bytes = $(stat -c %s "$f")"
 echo "sha256     = $(sha256sum "$f" | awk '{print $1}')"
 ```
@@ -197,35 +208,37 @@ echo "sha256     = $(sha256sum "$f" | awk '{print $1}')"
 
 ## 5. 填写或生成 `models/manifest.json`
 
-清单根对象需要 `schema_version` 与 `models` 两个字段（`schema_version` 必须为 `1`），`models` 下必须同时存在 `detector` 与 `embedder`。字段解析以 `model_manifest.py` 为准，未知字段会被忽略而不报错，因此拼写错误的字段不会生效，建议严格按模板填写。
+清单根对象需要 `schema_version` 与 `models` 两个字段（**`schema_version` 必须为 `2`**），`models` 下必须同时存在 `detector` 与 `embedder`。旧版 `schema_version: 1`（YOLO 检测器）清单会被明确拒绝，错误信息提示按本文重新生成。字段解析以 `model_manifest.py` 为准，未知字段会被忽略而不报错，因此拼写错误的字段不会生效，建议严格按模板填写。
 
 ### 5.1 根字段
 
 | 字段 | 必填 | 要求 | 说明 |
 | --- | --- | --- | --- |
-| `schema_version` | 是 | 整数 `1` | 其他值直接失败 |
+| `schema_version` | 是 | 整数 `2` | 仅支持 `2`；`1` 或其他值直接失败（v1 为旧 YOLO 检测器格式，已废弃） |
 | `models` | 是 | JSON 对象 | 必须同时包含 `detector` 与 `embedder` |
 
 ### 5.2 `models.detector`
 
 | 字段 | 必填 | 类型 / 约束 | 说明 |
 | --- | --- | --- | --- |
-| `id` | 是 | 非空字符串 | 模型标识，用于日志与诊断；建议含模型名与输入尺寸（如 `yolo11n-face-640`） |
+| `id` | 是 | 非空字符串 | 模型标识，用于日志与诊断；建议含模型名与输入尺寸（如 `scrfd-500m-640`） |
 | `file` | 是 | 相对 `models_dir` 的 POSIX 路径 | 禁止绝对路径、盘符、反斜杠、`.`、`..` |
 | `sha256` | 是 | 64 位小写十六进制 | 对实际权重文件计算后填写；保留 `<...>` 占位符会校验失败 |
 | `size_bytes` | 是 | ≥ 1 的整数 | 文件精确字节数 |
-| `input.name` | 是 | 非空字符串 | 必须与 ONNX 模型实际输入名一致（如 `images`） |
-| `input.shape` | 是 | 长度为 4 的整数数组 | 必须为 `[1, 3, S, S]`（batch=1、3 通道、高宽相等），且 `S` 必须等于配置 `models.detector.input_size` |
+| `input.name` | 是 | 非空字符串 | 必须与 ONNX 模型实际输入名一致（`det_500m.onnx` 为 `input.1`） |
+| `input.shape` | 是 | 长度为 4 的整数数组 | 必须为 `[1, 3, S, S]`（batch=1、3 通道、高宽相等且 > 0），建议 `S = 640`，且 `S` 必须等于配置 `models.detector.input_size`。注意 `det_500m.onnx` 的 ORT 声明为动态 `[1, 3, '?', '?']`，清单仍按实际送入的方形尺寸（如 `[1, 3, 640, 640]`）填写 |
 | `input.layout` | 是 | 字符串 | 仅支持 `NCHW` |
 | `input.color` | 是 | 字符串 | 仅支持 `RGB` |
-| `input.scale` | 是 | 字符串 | 仅支持 `0-1` |
-| `input.letterbox_pad_value` | 否 | 0~255 的整数，默认 `114` | letterbox 灰边填充值 |
-| `output.name` | 是 | 非空字符串 | 必须与 ONNX 模型实际输出名一致（如 `output0`） |
-| `output.shape` | 是 | 长度为 3 的整数数组 | batch 维必须为 1；通道维必须与 `layout` 的通道数一致；且须与运行时实际输出形状完全一致 |
-| `output.layout` | 是 | 字符串 | 仅支持 `yolov8-face-kpt20`（20 通道）或 `yolov5-face-kpt16`（16 通道） |
-| `output.keypoint_order` | 是 | 5 个字符串的数组 | 必须是 `left_eye, right_eye, nose, left_mouth, right_mouth` 的一个排列，按模型实际输出顺序填写 |
+| `input.normalize` | 是 | 字符串 | 检测器仅支持 `minus127.5_div128`（即 `(x - 127.5) / 128`；预处理还包含等比缩放与右下零填充，无需配置） |
+| `output.layout` | 是 | 字符串 | 仅支持 `scrfd-kps9`（9 输出 SCRFD + 5 关键点） |
+| `output.strides` | 是 | 整数数组 | 必须为 `[8, 16, 32]`（与 9 个输出名一一对应：每组按该顺序分别对应 stride 8 / 16 / 32） |
+| `output.num_anchors` | 是 | 整数 | 必须为 `2`（每个 stride 上每个位置 2 个 anchor） |
+| `output.names` | 是 | JSON 对象 | 必须包含 `scores`、`bboxes`、`keypoints` 三个数组，各含 3 个非空字符串；全部 9 个名字必须全局唯一，且与 ONNX 模型实际输出名集合完全一致（`det_500m.onnx`：`scores: ["443","468","493"]`、`bboxes: ["446","471","496"]`、`keypoints: ["449","474","499"]`） |
+| `output.keypoint_order` | 是 | 5 个字符串的数组 | 必须是 `left_eye, right_eye, nose, left_mouth, right_mouth` 的一个排列，按模型实际输出顺序填写（SCRFD `det_500m` 原始顺序即此顺序） |
 | `source_url` | 否（建议填写） | 字符串，默认 `""` | 实际下载来源，用于追溯与许可核查 |
-| `license_note` | 否（建议填写） | 字符串，默认 `""` | 实际核实后的许可备注（如 `AGPL-3.0（仅个人学习、非商业使用）`） |
+| `license_note` | 否（建议填写） | 字符串，默认 `""` | 实际核实后的许可备注（如 `InsightFace buffalo_sc 官方预训练权重，官方可能标注仅限非商业研究；仅个人学习使用，商用前须重新核实`） |
+
+> **v1 → v2 字段变化速查**：`schema_version` `1 → 2`；`input.scale` 与 `input.letterbox_pad_value` 已移除，改为 `input.normalize: "minus127.5_div128"`；`output.name` / `output.shape` 已移除，改为 `output.layout: "scrfd-kps9"` + `output.strides` + `output.num_anchors` + `output.names.{scores,bboxes,keypoints}` + `output.keypoint_order`。
 
 ### 5.3 `models.embedder`
 
@@ -250,39 +263,43 @@ echo "sha256     = $(sha256sum "$f" | awk '{print $1}')"
 
 ### 5.4 完整示例
 
-以下文件名沿用 `models/manifest.example.json` 的示例名称；占位值 `<...>` **不能直接用于校验**，必须替换为第 4 节计算出的真实值。
+以下为与 `models/manifest.example.json`（schema v2 模板）结构一致的完整示例，使用 InsightFace `buffalo_sc.zip` 官方权重 `det_500m.onnx` 与 `w600k_mbf.onnx` 的真实 `sha256` / `size_bytes`（便于你下载后直接比对；如权重版本或来源不同，请按第 4 节重新计算并替换）。`source_url` 与 `license_note` 为参考值，请按你实际核实的结果填写。
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "models": {
     "detector": {
-      "id": "yolo11n-face-640",
-      "file": "yolo11n-face.onnx",
-      "sha256": "<64位小写十六进制，计算后替换>",
-      "size_bytes": 12345678,
+      "id": "scrfd-500m-640",
+      "file": "det_500m.onnx",
+      "sha256": "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
+      "size_bytes": 2524817,
       "input": {
-        "name": "images",
+        "name": "input.1",
         "shape": [1, 3, 640, 640],
         "layout": "NCHW",
         "color": "RGB",
-        "scale": "0-1",
-        "letterbox_pad_value": 114
+        "normalize": "minus127.5_div128"
       },
       "output": {
-        "name": "output0",
-        "shape": [1, 20, 8400],
-        "layout": "yolov8-face-kpt20",
+        "layout": "scrfd-kps9",
+        "strides": [8, 16, 32],
+        "num_anchors": 2,
+        "names": {
+          "scores": ["443", "468", "493"],
+          "bboxes": ["446", "471", "496"],
+          "keypoints": ["449", "474", "499"]
+        },
         "keypoint_order": ["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]
       },
-      "source_url": "<实际下载来源>",
-      "license_note": "<核实后的许可结论，如 AGPL-3.0，仅个人学习非商业使用>"
+      "source_url": "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip (det_500m.onnx)",
+      "license_note": "InsightFace buffalo_sc det_500m 官方预训练权重，官方可能标注仅限非商业研究；仅个人学习使用，商用前须重新核实"
     },
     "embedder": {
-      "id": "arcface-mbf-512",
-      "file": "arcface-mobilefacenet.onnx",
-      "sha256": "<64位小写十六进制，计算后替换>",
-      "size_bytes": 12345678,
+      "id": "arcface-w600k-mbf-512",
+      "file": "w600k_mbf.onnx",
+      "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+      "size_bytes": 13616099,
       "input": {
         "name": "input.1",
         "shape": [1, 3, 112, 112],
@@ -291,20 +308,20 @@ echo "sha256     = $(sha256sum "$f" | awk '{print $1}')"
         "normalize": "minus127.5_div127.5"
       },
       "output": {
-        "name": "output0",
+        "name": "516",
         "shape": [1, 512],
         "embedding_dim": 512,
         "l2_normalized": false
       },
       "preprocess_ref": "arcface-112",
-      "source_url": "<实际下载来源>",
-      "license_note": "<核实后的许可结论，如非商业研究许可>"
+      "source_url": "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip (w600k_mbf.onnx)",
+      "license_note": "InsightFace buffalo_sc 官方预训练权重，官方可能标注仅限非商业研究；仅个人学习使用，商用前须重新核实"
     }
   }
 }
 ```
 
-> 输入/输出名称与形状务必以实际 ONNX 文件为准：不同导出工具可能把输入命名为 `images`、`input`、`input.1`，输出命名为 `output0`、`output` 等。用 Netron 打开模型即可查看；若名称不同，改清单而不是改代码。
+> 输入/输出名称与形状务必以实际 ONNX 文件为准：用 Netron 打开模型即可查看；若名称不同，改清单而不是改代码。`models/manifest.example.json`（入库模板）中使用了 `score_8` 等占位输出名与 `<待填写>` 占位哈希，**不能直接用于校验**；实际清单须按本示例替换为真实输出名与真实哈希。
 
 ---
 
@@ -340,7 +357,7 @@ uv run python scripts/verify_models.py --runtime
 ```
 
 - `--config PATH`：指定读取的配置文件，用于核对清单输入尺寸与配置 `models.detector.input_size` / `models.embedder.input_size` 是否一致；
-- `--runtime`：在离线校验之外额外创建 ONNX Runtime 会话，校验模型实际输入输出名称与形状、试跑零输入并核对输出维度（会暴露执行器/运行库问题，耗时略长）；
+- `--runtime`：在离线校验之外额外创建 ONNX Runtime 会话，校验检测器输入名/rank/固定维、9 个输出名集合与末维（1/4/10）、嵌入器输入输出签名，并做零输入试跑核对派生期望形状（会暴露执行器/运行库问题，耗时略长）；
 - 校验成功退出码为 `0`，并在 stdout 打印中文摘要；校验失败退出码为 `1`，并在 stderr 打印中文错误；
 - 脚本只读取本机 `models/` 下的清单与权重并校验，**不会**修改数据库、写入事件或注册人脸。
 
@@ -365,7 +382,7 @@ uv run pytest -m models tests/unit/inference/test_models_smoke.py -v
 
 1. 读取并校验清单 schema；
 2. `verify_manifest` 校验文件存在、`size_bytes`、流式 `sha256`，并核对清单输入尺寸与默认配置（detector 640 / embedder 112）一致；
-3. `load_vision_models` 以 `CPUExecutionProvider` 创建 ONNX Runtime 会话，核对输入输出名称与形状，做零填充试跑并核对输出维度，预热 1 次；
+3. `load_vision_models` 以 `CPUExecutionProvider` 创建 ONNX Runtime 会话，核对检测器输入签名与 9 个输出名集合、嵌入器输入输出签名，做零填充试跑并核对检测器 9 个输出实际形状与派生期望形状一致，预热 1 次；
 4. 断言两个模型实际启用的 providers 非空、`embedder_version` 格式正确；
 5. 在合成图像上运行检测（返回 `FaceDetection` 列表），并对零填充 112×112 图像提取特征，断言输出长度为 `embedding_dim`、类型 float32、数值有限且 L2 范数为 1。
 
@@ -383,15 +400,15 @@ uv run python -m face_access.inference
 
 - 校验配置中显式填写的 `models.detector.file` / `models.embedder.file` 与清单一致（留空则跳过）；
 - 按 `models.providers_priority` 创建 ONNX Runtime 会话，处理 EP 回退（见第 7 节）；
-- 核对会话输入输出名称和声明形状（模型声明为动态维时仅对固定维比对）；
-- 零填充输入试跑一次，要求实际输出形状与清单完全一致；
-- 构造 `YoloFaceDetector` / `ArcFaceEmbedder` 并预热 3 次。
+- 核对会话输入输出签名：检测器输入名/rank 4/固定维（batch=1、channels=3；动态符号维允许），9 个输出名集合须与 ORT 输出名集合完全一致，每个输出 rank 2（或首维为 1 的 3 维）、末维分别为 1 / 4 / 10（不比对 N，因 ORT 声明的 N 固定为 640 输入时的值）；嵌入器同原逻辑；
+- 零填充输入试跑一次（按清单 `input.shape` 的 `[1,3,H,W]`），要求检测器 9 个输出实际形状与按 `strides` / `num_anchors` 派生的期望形状完全一致：`n = (H // stride) * (W // stride) * num_anchors`，score `(n,1)`、bbox `(n,4)`、kps `(n,10)`（允许前导 batch=1 的 3 维形式）；
+- 构造 `ScrfdFaceDetector` / `ArcFaceEmbedder` 并预热 3 次。
 
 任一环节失败，进程以退出码 1 结束，并在 stderr 输出形如以下的错误，不打印 Traceback：
 
 ```text
 推理服务启动失败：模型加载失败：模型清单校验失败：
-- detector 模型文件不存在：...（manifest.file=yolo11n-face.onnx）；请将权重放到 models_dir 下并核对 models/manifest.example.json（ModelManifestError）
+- detector 模型文件不存在：...（manifest.file=det_500m.onnx）；请将权重放到 models_dir 下并核对 docs/MODEL_WEIGHTS.md 与 models/manifest.example.json（ModelManifestError）
 ```
 
 启动成功后，日志中会出现 `manifest_verified`、`model_loaded`（含最终实际启用的 `providers`）与 `model_warmup_finished` 事件，可用于确认模型与执行器是否按预期生效。
@@ -407,36 +424,101 @@ uv run python -m face_access.inference
 | `... 模型文件不存在：...（manifest.file=...）` | 文件未放到 `models_dir`、文件名拼写或扩展名不一致 | 核对 `app.models_dir` 与 `file`；文件名区分大小写时注意 Linux 环境 |
 | `... 模型文件大小不一致：manifest.size_bytes=...，实际 ...` | 清单尺寸与实际文件不符 | 重新计算并更新 `size_bytes` |
 | `... 模型文件 sha256 不一致：manifest.sha256=...，实际 ...` | 权重文件版本不同、下载不完整或清单未更新 | 确认权重来源与版本；重新计算 sha256 并更新清单 |
-| `模型清单字段 models.detector.input.shape 无效：必须为 [1, 3, S, S]` | 输入形状不是方形、通道数不是 3 或 batch 不是 1 | 确认模型输入；检测模型可用 640×640 固定输入导出 |
+| `模型清单 schema_version 不受支持`（仅支持 `2`；旧 v1 清单会被拒绝并提示参照 `docs/MODEL_WEIGHTS.md` 重新生成） | 仍在使用旧 YOLO 时期的 `schema_version: 1` 清单 | 按本文第 5 节改为 schema v2：`detector` 换为 `det_500m.onnx` 及 9 输出描述，删除旧 YOLO 权重 |
+| `模型清单字段 models.detector.input.shape 无效：必须为 [1, 3, S, S]` | 输入形状不是方形、通道数不是 3、batch 不是 1 或边长 ≤ 0 | 按 `[1, 3, 640, 640]` 等方形输入填写；`det_500m.onnx` 在 ORT 中为动态 `[1, 3, '?', '?']`，清单仍填实际送入的方形尺寸 |
+| `models.detector.input.normalize` 无效：仅支持 `minus127.5_div128` | 仍写旧版 `scale` / `letterbox_pad_value`，或 normalize 拼写错误 | 删除 `scale` 与 `letterbox_pad_value`，改为 `"normalize": "minus127.5_div128"` |
 | `detector 输入尺寸不一致：manifest=...，配置 models.detector.input_size=...` | 清单输入尺寸与配置不一致 | 调整 `models.detector.input_size` 或改用匹配尺寸的权重 |
 | `embedder 输入尺寸不一致：...` / `ArcFace 112 预处理约定要求 [1, 3, 112, 112]` | 特征模型输入不是 112×112，或配置 `models.embedder.input_size` 非 112 | 换用 112×112 输入的 ArcFace 类模型，或修改配置 |
 | `detector 模型文件名不一致：配置 models.detector.file=...，manifest.file=...` | 配置中写死了文件名且与清单不同 | 将配置 `file` 置为 `null`，或两处改为一致 |
 | `detector 无法创建 ONNX Runtime 会话：模型 xxx 无法创建 ONNX Runtime 会话（providers=[...]）：...` | 文件损坏或不是合法 ONNX；或所有 EP 均创建失败（如仅配置 CUDA 但驱动/库不可用） | 用 `onnx`/Netron 验证文件；检查 `providers_priority`；必要时配置 `CPUExecutionProvider` 并确认 `onnxruntime` 已安装 |
-| `detector 输入名与 manifest 不一致：...` / `输出名与 manifest 不一致` | 清单中的 `input.name` / `output.name` 与实际模型不符 | 用 Netron 或 `onnxruntime` 查看实际名称并更新清单 |
-| `detector 输入形状与 manifest 不一致` / `输出形状与 manifest 不一致` | 清单声明的形状与模型固定维度不符（如 `[1, 20, 8400]` 写成 `[1, 16, 8400]`，或动态/固定导出不一致） | 按模型实际固定形状修改清单；确保导出时 `dynamic=False` |
+| `detector 输入名与 manifest 不一致：...` / 输出名集合与清单不一致（缺少清单声明的输出、出现清单外的输出或名称拼写错误） | 清单 `input.name` 或 `output.names` 与模型实际不符 | 用 Netron 或 `onnxruntime` 查看实际输入名与 9 个输出名并更新清单；`det_500m.onnx` 为 `input.1` 与 `443/468/493/446/471/496/449/474/499` |
+| `detector 输入形状与 manifest 不一致`（rank 非 4、batch≠1、channels≠3 或固定维不符） | 清单声明的输入形状与模型固定维不符 | 按模型实际固定维修改清单；`det_500m.onnx` 输入高宽为动态符号维，启动校验只比对 batch 与 channels 等固定维 |
 | `detector 零输入试跑失败：...` | 模型能加载但无法用清单输入形状推理（常见于输入名/形状声明不符） | 核对输入名、输入形状与 dtype（应为 float32） |
-| `detector 输出维度与 manifest 不一致：期望 [...]，实际 [...]` | 清单 `output.shape` 与实际推理输出不同（如通道位置 `[1, 8400, 20]` 与 `[1, 20, 8400]`） | 按实际输出形状填写；并确认 `layout` 与通道数匹配 |
-| `模型清单字段 models.detector.output.layout 无效：不支持的布局 ...` | 布局名拼写错误或模型不属于支持的两种布局 | 仅支持 `yolov8-face-kpt20`、`yolov5-face-kpt16`；其他导出布局需先转换 |
-| `布局 yolov8-face-kpt20 需要 20 个通道，实际形状 ...` | `layout` 与输出通道数不匹配 | 20 通道用 `yolov8-face-kpt20`，16 通道用 `yolov5-face-kpt16` |
+| `detector 输出维度与派生期望不一致：期望 [...]，实际 [...]` | 9 个输出实际形状与按 `strides` / `num_anchors` 派生的期望形状不符 | 确认 `strides=[8,16,32]`、`num_anchors=2` 与 `input.shape` 边长填写正确（`n = (H//stride)*(W//stride)*num_anchors`）；并确认权重确为 SCRFD 9 输出模型 |
+| `models.detector.output.layout` 无效：不支持的布局 | 布局名拼写错误，或仍是旧版 `yolov8-face-kpt20` / `yolov5-face-kpt16` | 检测器仅支持 `scrfd-kps9`；旧 YOLO 权重不再支持，请换用 `det_500m.onnx` |
+| `strides` 无效（必须为 `[8, 16, 32]`）/ `num_anchors` 无效（必须为 `2`） | 清单输出参数与 SCRFD 约定不符 | 按 5.2 节填写 |
+| `output.names` 无效：scores / bboxes / keypoints 各需 3 个非空名称且全局唯一；或输出名不在 ONNX 模型输出中 | 三组输出名数量不对、重名、留空、保留模板占位名（如 `score_8`）或与模型实际名不符 | 按模型实际输出名填写 `det_500m.onnx` 的 9 个名字（见 5.2、5.4） |
 | `关键点顺序非法：需要 [...] 的排列，实际 [...]` | `keypoint_order` 不是 5 个规范名称的排列 | 检查名称拼写与数量 |
 | `输出维度与 manifest 不一致`（embedder）或 `EmbeddingError` | 特征模型输出不是声明的 `(1, D)`，或 `embedding_dim` 与 `shape[1]` 不一致、输出含 NaN/零向量 | 核对模型输出维度并更新 `embedding_dim` 与 `shape` |
 | 对齐结果明显扭曲、眼睛不水平、识别率异常偏低 | 检测模型关键点语义顺序与 `keypoint_order` 不符（启动校验发现不了） | 对照模型说明文档确认五点顺序；用真实人脸图对齐测试；必要时换权重 |
 | 冒烟测试显示 `skipped` | `models/manifest.json` 或任一权重文件缺失/为空 | 按提示补齐；用 `-v` 检查跳过原因 |
 | 文件明明存在却报“未找到模型清单/文件” | `app.models_dir` 相对路径按**配置文件所在目录**解析，误以为相对仓库根目录 | 改为绝对路径或相对配置文件的正确相对路径（见 3.2） |
 
-### 6.5 本机实测参考配置与结果（CPU 2026-12-22，GPU 2026-12-26 补充）
+### 6.5 参考清单配置与实测结果（含旧 YOLO 历史数据）
 
-> 以下为项目维护者在开发机上的实测记录，**不是仓库附带资产**：实测用的 `models/manifest.json` 与权重文件均在仓库外或已被 `.gitignore` 忽略，未入库；本文不提供任何下载直链。你仍需自行准备权重、核对规格与许可，并生成自己的 `models/manifest.json`。本节仅作选型与排错参考，不构成对任何第三方权重许可或规格的保证。
+> **状态说明**：检测模型已由 YOLO 切换为 SCRFD `det_500m.onnx`（模型清单 schema v2）。下面“SCRFD + ArcFace 参考清单”对应当前代码；原有的清单与所有实测结果均为**基于旧 YOLO 检测的历史数据**（CPU 2026-12-22，GPU 2026-12-26），切换检测模型后**尚未重新实测**，数字不可直接对应当前 SCRFD 版本，待重测后更新。
+>
+> 以下均为项目维护者在开发机上的记录，**不是仓库附带资产**：实测用的 `models/manifest.json` 与权重文件均在仓库外或已被 `.gitignore` 忽略，未入库；本文不提供任何下载直链。你仍需自行准备权重、核对规格与许可，并生成自己的 `models/manifest.json`。本节仅作选型与排错参考，不构成对任何第三方权重许可或规格的保证。
 
-#### 实测环境
+#### 参考清单配置（当前：SCRFD det_500m + ArcFace w600k_mbf，schema v2）
 
-- Windows 11，`.venv` CPython 3.14.11，OpenCV 5.1.0。CPU 记录（2026-12-22）使用 `onnxruntime` 1.32.0（`CPUExecutionProvider`）；GPU 补充记录（2026-12-26）使用 `onnxruntime-gpu` 1.32.0（`CUDAExecutionProvider`，CUDA 13 / cuDNN 9 运行库），GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB），详见第 7 章与 [docs/EVALUATION.md](EVALUATION.md) 第 1 章。
-- 权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。
-- 本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**。GPU（RTX 4060）路径已于 2026-12-26 实测（见第 7 章），性能与识别效果离线评测数字见 [docs/EVALUATION.md](EVALUATION.md)。
+以下为当前代码对应的 `models/manifest.json` 参考内容（`sha256` 与 `size_bytes` 为公开权重的真实值，便于下载后直接校验；`source_url` 请按第 1.2 节自行记录，本文不提供直链）：
 
-#### 参考清单配置
+```json
+{
+  "schema_version": 2,
+  "models": {
+    "detector": {
+      "id": "scrfd-500m-640",
+      "file": "det_500m.onnx",
+      "sha256": "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a",
+      "size_bytes": 2524817,
+      "input": {
+        "name": "input.1",
+        "shape": [1, 3, 640, 640],
+        "layout": "NCHW",
+        "color": "RGB",
+        "normalize": "minus127.5_div128"
+      },
+      "output": {
+        "layout": "scrfd-kps9",
+        "strides": [8, 16, 32],
+        "num_anchors": 2,
+        "names": {
+          "scores": ["443", "468", "493"],
+          "bboxes": ["446", "471", "496"],
+          "keypoints": ["449", "474", "499"]
+        },
+        "keypoint_order": ["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]
+      },
+      "source_url": "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip (det_500m.onnx)",
+      "license_note": "InsightFace 官方模型包 buffalo_sc，可能仅限非商业研究使用"
+    },
+    "embedder": {
+      "id": "arcface-w600k-mbf-512",
+      "file": "w600k_mbf.onnx",
+      "sha256": "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
+      "size_bytes": 13616099,
+      "input": {
+        "name": "input.1",
+        "shape": [1, 3, 112, 112],
+        "layout": "NCHW",
+        "color": "RGB",
+        "normalize": "minus127.5_div127.5"
+      },
+      "output": {
+        "name": "516",
+        "shape": [1, 512],
+        "embedding_dim": 512,
+        "l2_normalized": false
+      },
+      "preprocess_ref": "arcface-112",
+      "source_url": "",
+      "license_note": "官方权重可能仅限非商业研究使用"
+    }
+  }
+}
+```
 
-以下是实测时 `models/manifest.json` 的模型声明（可作为对照模板；`source_url` 请按第 1.2 节自行记录实际来源，本文不提供直链）：
+清单要点：
+
+- **detector**：来自 InsightFace `buffalo_sc.zip` 的 `det_500m.onnx`（SCRFD 500M），官方权重可能仅限非商业研究使用；ONNX 输入名为 `input.1`、动态形状 `[1, 3, '?', '?']`，清单填 `[1, 3, 640, 640]` 表示实际送入的方形尺寸；预处理为 BGR→RGB 后 `(x - 127.5) / 128`（`minus127.5_div128`），等比缩放 + 零填充而非拉伸；9 个输出名按 stride 8/16/32 成对分组，`strides=[8,16,32]`、`num_anchors=2`，score 直接作置信度（无需 sigmoid）。
+- **embedder**：从 InsightFace 官方模型包提取，官方权重可能仅限非商业研究使用；ONNX 实际输入形状为 `[None, 3, 112, 112]`（batch 动态），清单按解析器要求写 `[1, 3, 112, 112]`，启动校验只比对固定维；输出名为 `516`、形状 `[1, 512]`，`l2_normalized` 为 `false`（程序仍会再次做 L2 归一化）。
+- 由于 `embedder` 的 `id` 与 `sha256` 决定 `embedder_version`，更换权重后需要在管理界面重新注册人脸模板（见 2.2 节提示）。
+
+#### 历史参考清单（旧 YOLO 检测期，schema v1，已废弃）
+
+> 以下为旧 YOLO 检测时期的历史清单，**当前代码会拒绝 schema v1**，仅保留作迁移对照，请勿直接使用。字段变化见 5.2 节“v1 → v2 字段变化速查”。
 
 ```json
 {
@@ -490,20 +572,20 @@ uv run python -m face_access.inference
 }
 ```
 
-实测要点：
+历史要点（旧 YOLO）：detector 溯源为 Ultralytics YOLOv8 系社区转换权重，可能受 AGPL-3.0 约束，仅限个人学习非商业使用；输出布局为 `yolov8-face-kpt20`，20 通道含 5 个关键点。该权重已不再受支持，请删除并改用 `det_500m.onnx`。
 
-- **detector**：溯源为 Ultralytics YOLOv8 系社区转换权重，可能受 AGPL-3.0 约束，仅限个人学习非商业使用；输出布局为 `yolov8-face-kpt20`，20 通道含 5 个关键点。`keypoint_order` 已用真实人像核实：按图像视角左眼 x 小于右眼 x，双眼在鼻上方、鼻在嘴上方，与规范顺序一致。
-- **embedder**：从 InsightFace 官方模型包提取，官方权重可能仅限非商业研究使用；ONNX 实际输入形状为 `[None, 3, 112, 112]`（batch 动态），清单按解析器要求写 `[1, 3, 112, 112]`，启动校验只比对固定维；输出名为 `516`、形状 `[1, 512]`，`l2_normalized` 为 `false`（程序仍会再次做 L2 归一化）。
-- 由于 `embedder` 的 `id` 与 `sha256` 决定 `embedder_version`，更换权重后需要在管理界面重新注册人脸模板（见 2.2 节提示）。
+#### 实测结果（以下均为旧 YOLO 检测期的历史数据，待重测）
 
-#### 实测结果
+> 下列环境、流程与数字记录于旧 YOLO 检测模型时期，**不代表当前 SCRFD 版本**，仅作流程参考；切换为 SCRFD 后需按文末“待重测清单”重新验证并更新。
 
-1. **冒烟测试**：`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` → **3 passed**（不再 skip）：清单与 providers、检测器合成图、嵌入器归一化向量。
-2. **端到端联调**（仓库外临时目录；播放由一张公有领域人像合成的本地 mp4 文件源；真实 SQLite + Alembic；Web 与推理服务双进程 HTTP 联调；CPU EP）：
+**历史实测环境**：Windows 11，`.venv` CPython 3.14.11，OpenCV 5.1.0。CPU 记录（2026-12-22）使用 `onnxruntime` 1.32.0（`CPUExecutionProvider`）；GPU 补充记录（2026-12-26）使用 `onnxruntime-gpu` 1.32.0（`CUDAExecutionProvider`，CUDA 13 / cuDNN 9 运行库），GPU 为 NVIDIA GeForce RTX 4060 Laptop GPU（8 GB），详见第 7 章与 [docs/EVALUATION.md](EVALUATION.md) 第 1 章。权重放入本地 `models/`（`git check-ignore` 确认被仓库忽略），`models/manifest.json` 为本地自建文件。本机无真实 RTSP/IPC 摄像头，端到端验证使用由一张公有领域人像合成的本地 mp4 文件源；**未用真机摄像头联调**。
+
+1. **冒烟测试（旧 YOLO）**：`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v` → **3 passed**（不再 skip）：清单与 providers、检测器合成图、嵌入器归一化向量。
+2. **端到端联调（旧 YOLO，CPU EP）**（仓库外临时目录；播放由一张公有领域人像合成的本地 mp4 文件源；真实 SQLite + Alembic；Web 与推理服务双进程 HTTP 联调）：
    - 登录、首次改密、创建人员、上传人脸注册：注册接口返回 `201`，耗时约 205 ms，`det_score` 0.8456，`face_size_px` 160，`face_ratio` 0.309；
    - 注册前推理服务对同一张脸判定为陌生人（`denied` / `stranger`）；注册后底库自动重载成功（`version` 3，`persons` 1，`templates` 1，`usable_templates` 1），循环文件源下一事件为 `allowed`、人员匹配，`similarity` 0.9849，抓拍快照返回 `200 image/jpeg`（75,626 字节）；`/api/system/status` 返回推理可达、模型 id / sha256 前缀 / EP 与预期一致；
    - 说明：本机无摄像头，尚未用真实 RTSP/IPC 摄像头联调，该项待真机验证；本地文件源已验证“双进程识别 → 事件 → 抓拍”链路。
-3. **CPU 性能**（同一张 606×517 人像，含字母框 letterbox 的 640 输入，重复 15 次）：
+3. **CPU 性能（旧 YOLO）**（同一张 606×517 人像，含字母框 letterbox 的 640 输入，重复 15 次；SCRFD 的预处理为等比缩放 + 零填充，不再使用 letterbox）：
 
    | 阶段 | 均值 | p95 |
    | --- | --- | --- |
@@ -513,20 +595,31 @@ uv run python -m face_access.inference
 
    - 推理服务运行中 `/internal/health` 观测：`avg_detect_ms` 约 87–90 ms，`avg_embed_ms` 约 4–11 ms，`avg_frame_ms` 约 107 ms；
    - `detect_fps: 5`（200 ms 预算）在 CPU 上可满足；文件源以 10 fps 输入时会按 `detect_fps` 丢帧，属预期行为。
-4. **余弦阈值小样本交叉验证**（公有领域人像样本，仅本机临时目录，不入库）：
+4. **余弦阈值小样本交叉验证（旧 YOLO 检测，嵌入模型相同）**（公有领域人像样本，仅本机临时目录，不入库）：
    - 正样本代理（同一张人脸做缩放 0.8 / 1.2、旋转 ±10°、亮度 ±40、JPEG q35 扰动）：余弦相似度最小 0.9652、中位 0.9811；
    - 负样本（4 位不同人物的公有领域肖像两两比较，共 6 对）：最大 0.1713；
    - 默认阈值 `0.45` 位于两者间隙内，但样本量小，且正样本是同图扰动而非不同照片或真机画面，**不能替代真机部署时用实际摄像头样本进行的阈值校准**。
-5. **GPU（RTX 4060）与离线评测（2026-12-26 补充）**：
+5. **GPU（RTX 4060）与离线评测（旧 YOLO，2026-12-26 补充）**：
    - `scripts/evaluate_recognition.py benchmark` 对 100 张 LFW 图像（640 输入）计时：GPU 组 detect 均值 10.54 ms / p95 11.96 ms、align+embed 2.07 ms / 3.38 ms、合计 12.62 ms / 14.38 ms（79.23 帧/秒）；CPU 组对应 detect 104.01 ms / 173.76 ms、align+embed 17.04 ms / 33.97 ms、合计 119.47 ms / 197.15 ms（8.37 帧/秒），合计约 9.5 倍加速。GPU 组实际 providers 均为 `["CUDAExecutionProvider", "CPUExecutionProvider"]`，`dropped_providers=[]`，`fell_back_to_cpu=false`。
    - LFW 1:1 验证（6,000 对）与开放集 1:N（注册 1 张/人、3 张/人，运行时质量门控与跳过门控两口径对照）的完整结果、口径与局限见 [docs/EVALUATION.md](EVALUATION.md)；默认阈值 `0.45` 仍为占位值，未据评测结果改动。
    - Windows 实测启用步骤见 7.1.1 节，复现命令见 [docs/EVALUATION.md](EVALUATION.md) 第 4 章。
+
+#### 待重测清单（切换 SCRFD 后）
+
+以下项目在切换为 SCRFD `det_500m.onnx` 后**尚未重跑**，结果待重测后回填本节与 [docs/EVALUATION.md](EVALUATION.md)：
+
+- `uv run python scripts/verify_models.py --runtime`（9 输出名、末维与零输入派生形状核对）；
+- `uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`（真实权重冒烟测试）；
+- `uv run python scripts/evaluate_recognition.py lfw-verify --dataset-dir <LFW 目录>`；
+- `uv run python scripts/evaluate_recognition.py open-set --dataset-dir <数据集目录>`；
+- `uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100`（CPU 与 GPU 两组 EP）；
+- 双进程端到端联调（本地 mp4 文件源）与 `detect_fps: 5` 预算下的 CPU 耗时（SCRFD 预处理为等比缩放 + 零填充，默认 `nms_iou` 由 0.45 调整为 0.4）。
 
 ---
 
 ## 7. 可选 GPU（NVIDIA RTX 4060）与执行器回退
 
-> 实测状态（2026-12-26）：CPU 与 GPU 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计约 12.6 ms/张（CPU 约 119.5 ms/张，约 9.5 倍，见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
+> 实测状态（2026-12-26，**基于旧 YOLO 检测模型的历史数据，切换为 SCRFD 后待重测**）：CPU 与 GPU 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计约 12.6 ms/张（CPU 约 119.5 ms/张，约 9.5 倍，见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。以上耗时数字为旧 YOLO 检测模型的历史数据，当前 SCRFD 版本待重测。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
 
 ### 7.1 安装互斥的 ONNX Runtime extra
 
@@ -620,7 +713,7 @@ config/config.yaml
 
 ```bash
 git status --short
-git check-ignore -v models/manifest.json models/yolo11n-face.onnx config/config.yaml
+git check-ignore -v models/manifest.json models/det_500m.onnx config/config.yaml
 ```
 
 仓库内只应存在模板文件 `models/manifest.example.json` 与 `config/config.example.yaml`。如不慎已提交权重或真实配置，应将其从暂存区移除并清理提交历史，同时按许可要求评估是否需要轮换配置中的口令/摄像头凭据。权重许可与仓库 MIT 许可的边界见 [ADR-0006](adr/0006-model-weights-license.md)。

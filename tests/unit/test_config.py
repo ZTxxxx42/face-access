@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from face_access.infrastructure.config import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _leaf_paths(data: Any, prefix: str = "") -> set[str]:
@@ -108,7 +110,7 @@ def test_defaults(write_config: Any, config_dir: Path) -> None:
     assert settings.models.detector.file is None
     assert settings.models.detector.input_size == 640
     assert settings.models.detector.conf_threshold == 0.5
-    assert settings.models.detector.nms_iou == 0.45
+    assert settings.models.detector.nms_iou == 0.4
     assert settings.models.detector.max_detections == 20
     assert settings.models.embedder.file is None
     assert settings.models.embedder.input_size == 112
@@ -509,13 +511,13 @@ def test_model_file_relative_and_null_allowed(write_config: Any) -> None:
         write_config(
             {
                 "models": {
-                    "detector": {"file": "sub/yolo.onnx"},
+                    "detector": {"file": "sub/det_500m.onnx"},
                     "embedder": {"file": "arcface.onnx"},
                 }
             }
         )
     )
-    assert settings.models.detector.file == "sub/yolo.onnx"
+    assert settings.models.detector.file == "sub/det_500m.onnx"
     assert settings.models.embedder.file == "arcface.onnx"
 
 
@@ -680,13 +682,39 @@ def test_example_config_is_complete_and_valid() -> None:
 def test_manifest_example_matches_design() -> None:
     manifest_path = REPO_ROOT / "models" / "manifest.example.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 1
+    assert manifest["schema_version"] == 2
     detector = manifest["models"]["detector"]
     embedder = manifest["models"]["embedder"]
-    assert detector["id"] == "yolo11n-face-640"
-    assert detector["file"] == "yolo11n-face.onnx"
+    assert detector["id"] == "scrfd-500m-640"
+    assert detector["file"] == "det_500m.onnx"
+    assert detector["input"]["name"] == "input.1"
     assert detector["input"]["shape"] == [1, 3, 640, 640]
-    assert detector["output"]["shape"] == [1, 20, 8400]
+    assert detector["input"]["layout"] == "NCHW"
+    assert detector["input"]["color"] == "RGB"
+    assert detector["input"]["normalize"] == "minus127.5_div128"
+    assert "scale" not in detector["input"]
+    assert "letterbox_pad_value" not in detector["input"]
+    assert detector["output"]["layout"] == "scrfd-kps9"
+    assert detector["output"]["strides"] == [8, 16, 32]
+    assert detector["output"]["num_anchors"] == 2
+    names = detector["output"]["names"]
+    for group in ("scores", "bboxes", "keypoints"):
+        entries = names[group]
+        assert isinstance(entries, list)
+        assert len(entries) == 3
+        assert all(isinstance(item, str) and item.strip() for item in entries)
+    all_names = [*names["scores"], *names["bboxes"], *names["keypoints"]]
+    assert len(set(all_names)) == 9
+    assert detector["output"]["keypoint_order"] == [
+        "left_eye",
+        "right_eye",
+        "nose",
+        "left_mouth",
+        "right_mouth",
+    ]
+    # 示例模板只放占位值，不能出现真实哈希 / 非零大小
+    assert detector["size_bytes"] == 0
+    assert not _HEX64_RE.fullmatch(str(detector["sha256"]))
     assert embedder["id"] == "arcface-mbf-512"
     assert embedder["file"] == "arcface-mobilefacenet.onnx"
     assert embedder["output"]["embedding_dim"] == 512

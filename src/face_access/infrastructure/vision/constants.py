@@ -27,25 +27,24 @@ ARCFACE_REFERENCE_LANDMARKS: tuple[tuple[float, float], ...] = (
     (70.7299, 92.2041),
 )
 
-#: 支持的检测输出通道布局 → 总通道数
-#: - yolov8-face-kpt20: 4 框 + 1 类分 + 15 关键点（无 objectness）
-#: - yolov5-face-kpt16: 4 框 + 1 objectness + 1 类分 + 10 关键点
-DETECTOR_LAYOUT_CHANNELS: dict[str, int] = {
-    "yolov8-face-kpt20": 20,
-    "yolov5-face-kpt16": 16,
-}
+#: SCRFD 多尺度输出布局标识（scores/bboxes/keypoints 各 3 个，共 9 个输出）
+SCRFD_LAYOUT = "scrfd-kps9"
 
-#: 含 objectness 的布局（分数 = objectness × 类别分数）
-DETECTOR_LAYOUT_HAS_OBJECTNESS: dict[str, bool] = {
-    "yolov8-face-kpt20": False,
-    "yolov5-face-kpt16": True,
-}
+#: SCRFD 三个检测尺度对应的 stride（与输出名组内顺序一致）
+SCRFD_STRIDES: tuple[int, ...] = (8, 16, 32)
+
+#: SCRFD 每个 anchor 中心对应的 anchor 数量
+SCRFD_NUM_ANCHORS = 2
+
+#: SCRFD 输入归一化均值与标准差：``(x - 127.5) / 128.0``
+SCRFD_INPUT_MEAN = 127.5
+SCRFD_INPUT_STD = 128.0
+
+#: 支持的检测输入归一化方式
+SUPPORTED_DETECTOR_NORMALIZATIONS: frozenset[str] = frozenset({"minus127.5_div128"})
 
 #: 支持的 ArcFace 输入归一化方式
 SUPPORTED_NORMALIZATIONS: frozenset[str] = frozenset({"minus127.5_div127.5"})
 
 #: 支持的预处理约定标识
 SUPPORTED_PREPROCESS_REFS: frozenset[str] = frozenset({"arcface-112"})
-
-#: 检测 letterbox 默认灰边填充值
-LETTERBOX_PAD_VALUE = 114

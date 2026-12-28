@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概览
 
-边缘门禁人脸识别系统（1:N 身份识别 + 通行记录 + 人员管理），双进程（推理服务 + Web 管理服务）共享 SQLite 与本地媒体目录。设计基线是 `docs/DESIGN.md`（v1.0，冲突时以设计文档为准），领域术语以 `GLOSSARY.md` 为准。第一版明确不做活体检测与硬件开门控制（ADR-0003）。模型权重与本地配置不入库（ADR-0006）。
+SCRFD + ArcFace 门禁人脸识别系统（face-access，1:N 身份识别 + 通行记录 + 人员管理），双进程（推理服务 + Web 管理服务）共享 SQLite 与本地媒体目录。人脸检测使用 InsightFace SCRFD（`det_500m.onnx`），人脸特征使用 ArcFace（`w600k_mbf.onnx`），二者为 InsightFace `buffalo_sc` 官方配对组合。设计基线是 `docs/DESIGN.md`（v1.0，冲突时以设计文档为准），领域术语以 `GLOSSARY.md` 为准。第一版明确不做活体检测与硬件开门控制（ADR-0003）。模型权重与本地配置不入库（ADR-0006）。
 
 ## 常用命令
 
@@ -53,8 +53,8 @@ CI（`.github/workflows/ci.yml`）两个 job：后端 Python 3.12 跑 `ruff chec
 
 - **双进程共享**：Web 是唯一执行 Alembic 迁移与首次管理员初始化的进程；推理进程启动时只校验 `EXPECTED_SCHEMA_VERSION` 与模型清单，不迁移。推理内部 HTTP（`/internal/*`）无鉴权但启动强制只允许绑定 `127.0.0.1`。Web 通过 `infrastructure/inference_client.py` 调用内部接口（人脸特征提取、抓拍、底库重载通知、预览透传）。
 - **底库（Gallery）**：人脸模板向量存 SQLite；写入/删除在同一事务内递增 `gallery_state.version`。推理进程的 `GalleryManager` 轮询版本号并原子替换不可变快照，重载失败保留旧快照并标记 stale。模板绑定 `embedder_version = "<id>:<sha256[:12]>"`，换特征模型后旧模板自动不参与匹配（属破坏性升级，需重新注册）。
-- **推理流水线**（`inference/pipeline.py`）：检测（YOLO 人脸 + 5 关键点）→ 纯 NumPy ByteTrack 跟踪 → 质量门控 → 5 点对齐 112×112 → ArcFace 类 512 维 L2 归一化向量 → 与底库快照算余弦相似度，取 top1 与 `recognition.similarity_threshold` 比较（可选 `ambiguity_margin` 歧义拒绝）→ 通行决策（整帧门控：画面中恰有唯一已登记且权限通过的人员才 allowed）→ 去重（轨迹标志 + 冷却表）→ 抓拍/事件落库 → 执行器（当前为 noop）→ 预览发布。同一轨迹在 `recognition.interval_ms` 内复用上次识别结果。
-- **模型清单**：`models/manifest.json` 由部署者本地生成（模板 `models/manifest.example.json`，指引 `docs/MODEL_WEIGHTS.md`），校验 sha256、size、输入输出签名与试跑；ExecutionProvider 按 `models.providers_priority` 逐级回退（默认 CUDA → CPU；仅在配置的 EP 均不可用或会话创建失败时回退，缺 cuDNN 运行库时 CUDA 会话可创建但首次推理失败，转为 `ModelLoadError` 启动失败而非回退）。运行时依赖禁止包含 torch/ultralytics。
+- **推理流水线**（`inference/pipeline.py`）：检测（SCRFD `det_500m` 人脸 + 5 关键点，9 个输出 `scrfd-kps9`，默认 `conf_threshold=0.5`、`nms_iou=0.4`）→ 纯 NumPy ByteTrack 跟踪 → 质量门控 → 5 点对齐 112×112 → ArcFace 类 512 维 L2 归一化向量 → 与底库快照算余弦相似度，取 top1 与 `recognition.similarity_threshold` 比较（可选 `ambiguity_margin` 歧义拒绝）→ 通行决策（整帧门控：画面中恰有唯一已登记且权限通过的人员才 allowed）→ 去重（轨迹标志 + 冷却表）→ 抓拍/事件落库 → 执行器（当前为 noop）→ 预览发布。同一轨迹在 `recognition.interval_ms` 内复用上次识别结果。
+- **模型清单**：`models/manifest.json` 由部署者本地生成（模板 `models/manifest.example.json`，指引 `docs/MODEL_WEIGHTS.md`），当前为 schema v2（`schema_version: 2`，旧 v1 / YOLO 清单会被拒绝），校验 sha256、size、输入输出签名与试跑（检测器 `scrfd-kps9`：输入 `input.1`、`minus127.5_div128`、等比缩放 + 零填充；9 个输出名 `scores: 443/468/493`、`bboxes: 446/471/496`、`keypoints: 449/474/499`，`strides=[8,16,32]`、`num_anchors=2`）；ExecutionProvider 按 `models.providers_priority` 逐级回退（默认 CUDA → CPU；仅在配置的 EP 均不可用或会话创建失败时回退，缺 cuDNN 运行库时 CUDA 会话可创建但首次推理失败，转为 `ModelLoadError` 启动失败而非回退）。运行时依赖禁止包含 torch/ultralytics。
 - **配置**：`config/config.yaml`（不入库，模板 `config/config.example.yaml`）+ 环境变量 `FACE_ACCESS__`（双下划线分层，JSON 写列表）覆盖，优先级 环境变量 > YAML > 默认值；未知键校验失败；相对路径相对配置文件所在目录解析。敏感项（`admin.initial_password`、RTSP URL）只经环境变量提供；日志与配置摘要会自动脱敏。初始口令策略：未提供、< 10 字符或为示例占位值时 Web 拒绝启动（fail-closed）。
 - **Web 安全边界**：会话 Cookie（HttpOnly、SameSite=Lax）+ 首次强制改密 + 登录限流；`/api` 变更请求要求同源 `Origin`/`Referer` 匹配 Host（手工测试 `POST /api/auth/login` 等需带同源 `Origin` 头）；上传走 `web/body.py` 分块限长与 `web/multipart.py`；静态托管 `web/static.py` 防路径穿越；访问日志不记 query/body/Cookie。
 - **数据**：SQLite WAL，7 张表，人员禁止物理删除（仅停用）；保留期清理每日按 `retention.cleanup_time` 删除过期事件与抓拍图（含孤儿文件）。`app.timezone` 控制本地时区。

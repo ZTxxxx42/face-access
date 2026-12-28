@@ -637,7 +637,7 @@ class FaceDetection:
     bbox: tuple[float, float, float, float]
     score: float
     landmarks: tuple[tuple[float, float], ...] | None = None
-    source: str = "yolo"
+    source: str = "scrfd"
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,6 +22,7 @@ SRC_DIR = PROJECT_ROOT / "src"
 
 DETECTOR_ID = "test-detector-640"
 EMBEDDER_ID = "test-embedder-512"
+DETECTOR_FILE = "det_500m.onnx"
 DETECTOR_BYTES = b"placeholder-detector-onnx-bytes"
 EMBEDDER_BYTES = b"placeholder-embedder-onnx-bytes"
 
@@ -32,25 +33,29 @@ def _sha256(data: bytes) -> str:
 
 def _manifest_dict(detector_bytes: bytes, embedder_bytes: bytes) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "models": {
             "detector": {
                 "id": DETECTOR_ID,
-                "file": "detector.onnx",
+                "file": DETECTOR_FILE,
                 "sha256": _sha256(detector_bytes),
                 "size_bytes": len(detector_bytes),
                 "input": {
-                    "name": "images",
+                    "name": "input.1",
                     "shape": [1, 3, 640, 640],
                     "layout": "NCHW",
                     "color": "RGB",
-                    "scale": "0-1",
-                    "letterbox_pad_value": 114,
+                    "normalize": "minus127.5_div128",
                 },
                 "output": {
-                    "name": "output0",
-                    "shape": [1, 20, 8400],
-                    "layout": "yolov8-face-kpt20",
+                    "layout": "scrfd-kps9",
+                    "strides": [8, 16, 32],
+                    "num_anchors": 2,
+                    "names": {
+                        "scores": ["443", "468", "493"],
+                        "bboxes": ["446", "471", "496"],
+                        "keypoints": ["449", "474", "499"],
+                    },
                     "keypoint_order": [
                         "left_eye",
                         "right_eye",
@@ -116,7 +121,7 @@ def _make_model_dir(tmp_path: Path) -> tuple[Path, Path]:
     """在 ``tmp_path`` 下创建 models 目录、占位权重、manifest 与 config.yaml。"""
     models_dir = tmp_path / "models"
     models_dir.mkdir(parents=True, exist_ok=True)
-    (models_dir / "detector.onnx").write_bytes(DETECTOR_BYTES)
+    (models_dir / DETECTOR_FILE).write_bytes(DETECTOR_BYTES)
     (models_dir / "embedder.onnx").write_bytes(EMBEDDER_BYTES)
     manifest_path = models_dir / "manifest.json"
     manifest_path.write_text(
@@ -198,7 +203,7 @@ def test_offline_verify_success(tmp_path: Path) -> None:
     assert "离线文件校验" in result.stdout
     assert "含运行时校验" not in result.stdout
     assert DETECTOR_ID in result.stdout
-    assert "detector.onnx" in result.stdout
+    assert DETECTOR_FILE in result.stdout
     assert _sha256(DETECTOR_BYTES) in result.stdout
     assert f"size_bytes={len(DETECTOR_BYTES)}" in result.stdout
     assert EMBEDDER_ID in result.stdout
@@ -237,14 +242,14 @@ def test_tampered_weight_sha256_mismatch(tmp_path: Path) -> None:
 
 def test_missing_weight_file_fails(tmp_path: Path) -> None:
     config_path, models_dir = _make_model_dir(tmp_path)
-    (models_dir / "detector.onnx").unlink()
+    (models_dir / DETECTOR_FILE).unlink()
 
     result = _run_script("--config", str(config_path), cwd=tmp_path)
 
     assert result.returncode == 1
     assert result.stdout == ""
     assert "模型文件不存在" in result.stderr
-    assert "detector.onnx" in result.stderr
+    assert DETECTOR_FILE in result.stderr
     _assert_no_traceback(result)
 
 
@@ -258,7 +263,7 @@ def test_config_input_size_mismatch_fails(tmp_path: Path) -> None:
     assert result.stdout == ""
     assert "输入尺寸不一致" in result.stderr
     assert "models.detector.input_size=320" in result.stderr
-    assert (models_dir / "detector.onnx").is_file()
+    assert (models_dir / DETECTOR_FILE).is_file()
     _assert_no_traceback(result)
 
 
@@ -316,7 +321,7 @@ def test_default_config_path_from_cwd(tmp_path: Path) -> None:
 def test_env_config_override(tmp_path: Path) -> None:
     models_dir = tmp_path / "models"
     models_dir.mkdir()
-    (models_dir / "detector.onnx").write_bytes(DETECTOR_BYTES)
+    (models_dir / DETECTOR_FILE).write_bytes(DETECTOR_BYTES)
     (models_dir / "embedder.onnx").write_bytes(EMBEDDER_BYTES)
     (models_dir / "manifest.json").write_text(
         json.dumps(_manifest_dict(DETECTOR_BYTES, EMBEDDER_BYTES), ensure_ascii=False),

@@ -93,6 +93,9 @@ def test_detector_detect_on_synthetic_image(loaded_models) -> None:
         assert isinstance(detection, FaceDetection)
         assert len(detection.bbox) == 4
         assert 0.0 <= detection.score <= 1.0
+        assert detection.source == "scrfd"
+        if detection.landmarks is not None:
+            assert len(detection.landmarks) == 5
 
 
 def test_embedder_outputs_normalized_vector(loaded_models) -> None:

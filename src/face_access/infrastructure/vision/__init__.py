@@ -1,4 +1,4 @@
-"""视觉推理基础设施（ONNX Runtime 会话、模型清单、YOLO 检测、ArcFace 特征、对齐）。
+"""视觉推理基础设施（ONNX Runtime 会话、模型清单、SCRFD 检测、ArcFace 特征、对齐）。
 
 分层约定（DESIGN 第 2 章）：本包只依赖 ``domain`` / ``application`` 与通用
 基础设施（``media``、``logging_setup``），**不导入** ``inference`` 或 ``web``；
@@ -21,7 +21,12 @@ from face_access.infrastructure.vision.constants import (
     ALIGNED_FACE_SIZE,
     ARCFACE_REFERENCE_LANDMARKS,
     CANONICAL_KEYPOINT_ORDER,
-    DETECTOR_LAYOUT_CHANNELS,
+    SCRFD_INPUT_MEAN,
+    SCRFD_INPUT_STD,
+    SCRFD_LAYOUT,
+    SCRFD_NUM_ANCHORS,
+    SCRFD_STRIDES,
+    SUPPORTED_DETECTOR_NORMALIZATIONS,
     SUPPORTED_NORMALIZATIONS,
     SUPPORTED_PREPROCESS_REFS,
 )
@@ -68,14 +73,14 @@ from face_access.infrastructure.vision.onnx_session import (
     create_onnx_session,
     resolve_providers,
 )
-from face_access.infrastructure.vision.yolo_face_detector import (
-    LetterboxInfo,
-    YoloFaceDetector,
-    decode_detections,
-    letterbox,
+from face_access.infrastructure.vision.scrfd_detector import (
+    ResizeInfo,
+    ScrfdFaceDetector,
+    decode_scrfd,
+    distance2bbox,
+    distance2kps,
     nms_indices,
-    parse_output,
-    preprocess_detector,
+    preprocess_scrfd,
 )
 
 __all__ = [
@@ -83,7 +88,12 @@ __all__ = [
     "ARCFACE_REFERENCE_LANDMARKS",
     "CANONICAL_KEYPOINT_ORDER",
     "DEFAULT_PROVIDER_PRIORITY",
-    "DETECTOR_LAYOUT_CHANNELS",
+    "SCRFD_INPUT_MEAN",
+    "SCRFD_INPUT_STD",
+    "SCRFD_LAYOUT",
+    "SCRFD_NUM_ANCHORS",
+    "SCRFD_STRIDES",
+    "SUPPORTED_DETECTOR_NORMALIZATIONS",
     "SUPPORTED_NORMALIZATIONS",
     "SUPPORTED_PREPROCESS_REFS",
     "ArcFaceEmbedder",
@@ -97,7 +107,6 @@ __all__ = [
     "FakeFaceDetector",
     "FakeFaceEmbedder",
     "FivePointFaceAligner",
-    "LetterboxInfo",
     "LoadedModels",
     "ModelInferenceError",
     "ModelLoadError",
@@ -107,21 +116,22 @@ __all__ = [
     "NoopLivenessChecker",
     "OnnxModel",
     "ProviderSelection",
+    "ResizeInfo",
+    "ScrfdFaceDetector",
     "VisionError",
-    "YoloFaceDetector",
     "align_face",
     "create_actuator",
     "create_liveness_checker",
     "create_onnx_session",
-    "decode_detections",
+    "decode_scrfd",
+    "distance2bbox",
+    "distance2kps",
     "estimate_similarity_transform",
     "l2_normalize",
-    "letterbox",
     "load_vision_models",
     "nms_indices",
-    "parse_output",
     "preprocess_arcface",
-    "preprocess_detector",
+    "preprocess_scrfd",
     "read_manifest",
     "resolve_providers",
     "validate_landmarks",

@@ -11,6 +11,8 @@
 | `05-retention-cleanup.drawio` | 流程图 | 3.6 | 会话清理 → 过期抓拍图（先图后事件）→ 过期事件 → 孤儿文件回收，分批短事务与幂等说明 |
 | `06-er-diagram.drawio` | ER 图 | 4.1、4.2 | person、access_schedule、face_template、access_event、admin_user、admin_session、gallery_state 及基数关系 |
 
+> 2026-12-28（ADR-0007）：`02-recognition-pipeline-flow.drawio` 的人脸检测节点已更新为 SCRFD（`det_500m`，九输出解码 + NMS）；其余图表无 YOLO 内容引用（文件名/图表内容不涉及具体检测模型）。仓库内目前**没有**入库的导出图片（png/svg/pdf），`docs/` 中亦无对导出图片的引用，因此本次无需重新导出。
+
 ## 导出图片
 
 本机未安装 draw.io desktop 时无法自动导出 PNG/SVG/PDF。安装后（Windows 默认 `C:\Program Files\draw.io\draw.io.exe`）可执行：

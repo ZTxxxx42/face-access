@@ -25,7 +25,7 @@ class FakeFaceDetector:
         batches: Iterable[Sequence[FaceDetection] | BaseException] = (),
         *,
         default: Sequence[FaceDetection] = (),
-        source: str = "yolo",
+        source: str = "scrfd",
     ) -> None:
         self._batches: deque[Sequence[FaceDetection] | BaseException] = deque(batches)
         self._default = list(default)

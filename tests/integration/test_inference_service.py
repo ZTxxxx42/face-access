@@ -88,7 +88,7 @@ def _make_detection() -> FaceDetection:
         bbox=FACE_BBOX,
         score=0.9,
         landmarks=_landmarks_for(FACE_BBOX),
-        source="yolo",
+        source="scrfd",
     )
 
 

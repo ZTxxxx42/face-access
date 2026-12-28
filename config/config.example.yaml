@@ -1,4 +1,4 @@
-# YOLO 门禁人脸识别 —— 配置模板（对应 docs/DESIGN.md 第 7 章）
+# SCRFD + ArcFace 门禁人脸识别 —— 配置模板（对应 docs/DESIGN.md 第 7 章）
 #
 # 使用方式：
 #   1. 复制本文件为 config/config.yaml（config/config.yaml 不入库），按需修改；
@@ -91,9 +91,9 @@ models:
     - CPUExecutionProvider          # Linux CPU 设备可只保留 ["CPUExecutionProvider"]
   detector:
     file: null                      # 默认由 manifest 指定；填写时须为 models_dir 下的相对文件名
-    input_size: 640                 # 输入边长（须与 manifest 一致）
+    input_size: 640                 # 输入边长（须与模型清单 detector.input.shape 保持一致）
     conf_threshold: 0.5             # 检测置信度阈值（待校准）
-    nms_iou: 0.45                   # NMS IoU 阈值
+    nms_iou: 0.4                    # NMS IoU 阈值（与 InsightFace SCRFD nms_thresh 默认 0.4 一致）
     max_detections: 20              # 单帧最多保留人脸数
   embedder:
     file: null                      # 默认由 manifest 指定；填写时须为 models_dir 下的相对文件名

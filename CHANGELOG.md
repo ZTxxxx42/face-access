@@ -1,6 +1,8 @@
 # 变更记录（Changelog）
 
-本文件记录 **YOLO 门禁人脸识别系统（yolo-face-access）** 的所有重要变更。
+本文件记录 **SCRFD + ArcFace 门禁人脸识别系统（face-access）** 的所有重要变更。
+
+> 项目早期名称为“YOLO 门禁人脸识别系统（yolo-face-access）”，检测模型为 YOLO，GitHub 仓库亦曾用名 `yolo-face-access`（2026-12-28 更名为 `face-access`）；`[1.0.0]` 及 `[Unreleased]` 中本次变更之前的条目均按当时事实保留原样，对应评测数据基于旧 YOLO 检测模型。
 
 格式基于 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
@@ -16,10 +18,19 @@
 
 ### Changed
 
+- **破坏性变更：检测模型由 YOLO 切换为 InsightFace SCRFD**（`det_500m.onnx`，来自官方 `buffalo_sc.zip`，与现有 ArcFace `w600k_mbf.onnx` 为官方配对组合）。检测器由 `YoloFaceDetector`（单输出 `yolov8-face-kpt20`）改为 `ScrfdFaceDetector`（9 输出 `scrfd-kps9`：`scores` `443/468/493`、`bboxes` `446/471/496`、`keypoints` `449/474/499`，`strides=[8,16,32]`、`num_anchors=2`）；预处理改为等比缩放 + 右下零填充、`(x-127.5)/128` 归一化（不再使用 114 灰边 letterbox）；分值直接作为置信度；贪心 NMS 默认 `models.detector.nms_iou` 由 `0.45` 调整为 `0.4`（与 InsightFace `nms_thresh=0.4` 一致）。检测端口 `FaceDetector.detect(image) -> Sequence[FaceDetection]` 与后续跟踪、质量门控、5 点对齐、ArcFace 特征、底库匹配流程保持不变，`FaceDetection.source` 默认值由 `"yolo"` 改为 `"scrfd"`。
+- **破坏性变更：模型清单升至 schema v2**（`models/manifest*.json` 的 `schema_version: 2`）。`detector.input` 移除 `scale` 与 `letterbox_pad_value`，改为 `normalize: "minus127.5_div128"`；`detector.output` 改为 9 输出描述（`layout: "scrfd-kps9"`、`strides`、`num_anchors`、`names`、`keypoint_order`）。旧 v1 / YOLO 清单会被明确拒绝（错误信息提示按 `docs/MODEL_WEIGHTS.md` 重新生成）。`--runtime` 校验与零输入试跑改为核对 9 个输出名集合及按 `strides`/`num_anchors` 派生的期望形状；`max_detections` 等配置项不变。升级步骤：删除旧 YOLO 权重（`yolov8n-face.onnx`、`yolo11n-face.onnx` 等），放置 `models/det_500m.onnx`，按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 重写 `models/manifest.json`（`det_500m.onnx` 的 sha256 为 `5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a`，size `2524817`），再运行 `uv run python scripts/verify_models.py --runtime`。
+- **项目元数据与包名调整为 `face-access`**：`pyproject.toml` 项目名由 `yolo-face-access` 改为 `face-access`，description 与关键词同步改为 SCRFD + ArcFace 表述；显示名称统一为“SCRFD + ArcFace 门禁人脸识别系统（face-access）”（部署相关文件与 CI 注释使用“边缘门禁人脸识别系统（face-access）”）。GitHub 仓库同步由 `ZTxxxx42/yolo-face-access` 更名为 `ZTxxxx42/face-access`（`https://github.com/ZTxxxx42/face-access`），文档中的仓库与 issue 链接统一更新为新地址（旧地址由 GitHub 自动重定向）。
+- 文档全面同步 SCRFD + ArcFace：新增 ADR-0007（检测模型选型由 YOLO 改为 SCRFD，修订 ADR-0002 相关部分），ADR-0006 更新为 InsightFace `buffalo_sc` 权重许可说明；`docs/DESIGN.md`、`docs/diagrams/02-recognition-pipeline-flow.drawio`、`docs/MODEL_WEIGHTS.md`（新增 `det_500m.onnx` 获取来源、真实 sha256/size、schema v2 字段与示例、9 输出签名、校验排障与旧 YOLO 权重迁移提示）、`docs/EVALUATION.md`（权重表改为 SCRFD；历史评测结果明确标注“基于旧 YOLO 检测的历史结果，待重测”，未编造新数值）、`README.md`、`CLAUDE.md`、`CONTRIBUTING.md`、`deploy/face-access.env.example`、`.github/workflows/ci.yml` 注释同步更新。
 - `docs/DESIGN.md` 5.10 节由“阈值校准流程”更新为“离线评测与阈值校准流程”，接入 `scripts/evaluate_recognition.py` 三种模式、推荐阈值规则与门禁样本校准步骤；`docs/DESIGN.md` 仓库结构、5.1 节默认阈值说明与 `README.md` 中的同类描述同步更新。
 - `README.md` 增加“评测与性能基准”入口与 `docs/EVALUATION.md` 文档索引；GPU 组配置与已知边界说明按实测行为修正；开发状态中 GPU 路径实测移出待真机验证项，补充本机 USB 摄像头端到端验证（CPU 路径），待真机验证项增加 GPU 端到端验证；已知边界补充 `0.45` 阈值在 USB 摄像头实测下的误拒风险。
 - `docs/MODEL_WEIGHTS.md` 6.5 节与第 7 章补充 GPU（RTX 4060）实测记录、CUDA 13 / cuDNN 9 运行库安装与 `PATH` 前置步骤，以及缺失 cuDNN 时的真实行为。
 - `CLAUDE.md` 补充离线评测命令与 Windows GPU 环境提示。
+
+### Removed
+
+- 移除 `export` extra（PyTorch / Ultralytics 仅用于开发期导出 ONNX 权重，SCRFD `det_500m.onnx` 由 InsightFace 官方直接提供，运行时与开发均不再需要）。
+- 移除 YOLO 检测器实现（`YoloFaceDetector`）及 YOLO 相关常量（`yolov8-face-kpt20` / `yolov5-face-kpt16` 输出布局、`LETTERBOX_PAD_VALUE` 等）；旧 YOLO 权重（`yolo*.onnx`）不再受支持。
 
 ### Fixed
 
@@ -29,7 +40,7 @@
 
 ## [1.0.0] - 2026-12-22
 
-首个正式版本，覆盖里程碑 M0 ~ M7 的软件部分；真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准与真实 Linux 目标机 systemd 启动验证等真机项由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪。
+首个正式版本，覆盖里程碑 M0 ~ M7 的软件部分；真实 RTSP/IPC 摄像头联调、RTX 4060 GPU 路径实测、真实门禁样本阈值校准与真实 Linux 目标机 systemd 启动验证等真机项由 [issue #13](https://github.com/ZTxxxx42/face-access/issues/13) 跟踪。
 
 ### Added
 

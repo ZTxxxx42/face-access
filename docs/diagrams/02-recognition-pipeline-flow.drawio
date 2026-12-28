@@ -1,4 +1,4 @@
-<mxfile host="app.diagrams.net" agent="yolo-face-access design" version="24.0.0" type="device">
+<mxfile host="app.diagrams.net" agent="face-access design" version="24.0.0" type="device">
   <diagram id="02 实时识别与通行决策流程" name="02 实时识别与通行决策流程">
     <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1160" pageHeight="2140" math="0" shadow="0">
       <root>
@@ -10,7 +10,7 @@
         <mxCell id="s" value="流水线线程按 detect_fps（默认 5）取最新帧&lt;br&gt;帧龄 &amp;gt; max_frame_age_ms 则丢弃" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">
           <mxGeometry x="420" y="118" width="320" height="58" as="geometry" />
         </mxCell>
-        <mxCell id="det" value="人脸检测（ONNX，YOLO 人脸模型）&lt;br&gt;输出框、置信度、五点关键点" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">
+        <mxCell id="det" value="人脸检测（ONNX，SCRFD det_500m）&lt;br&gt;九输出解码 + NMS，输出框、置信度、五点关键点" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">
           <mxGeometry x="420" y="206" width="320" height="58" as="geometry" />
         </mxCell>
         <mxCell id="trk" value="ByteTrack 跟踪（纯 NumPy）&lt;br&gt;卡尔曼预测 + 高/低分两阶段 IoU 匹配 + 轨迹生命周期" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;arcSize=12;" vertex="1" parent="1">

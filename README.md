@@ -1,6 +1,10 @@
-# YOLO 门禁人脸识别系统（yolo-face-access）
+# SCRFD + ArcFace 门禁人脸识别系统（face-access）
 
-> **用途声明**：本项目仅用于个人学习与工程实践（非商业用途）。仓库代码采用 MIT 许可；所使用的人脸检测 / 识别模型权重**不随仓库分发**，其许可可能包含 AGPL-3.0 或非商业条款，使用前请自行核实，详见 [ADR-0006](docs/adr/0006-model-weights-license.md)。
+> **用途声明**：本项目仅用于个人学习与工程实践（非商业用途）。仓库代码采用 MIT 许可；所使用的人脸检测 / 识别模型权重（InsightFace `buffalo_sc.zip` 中的 SCRFD `det_500m.onnx` 与 ArcFace `w600k_mbf.onnx`）**不随仓库分发**，官方可能标注仅限非商业研究，商用前请自行核实其许可，详见 [ADR-0006](docs/adr/0006-model-weights-license.md)。
+
+> **检测模型演进**：检测模型已由 YOLO（`yolov8n-face`）切换为 InsightFace SCRFD（`det_500m.onnx`），与 ArcFace `w600k_mbf.onnx` 为官方配对组合；模型清单同步升至 schema v2。历史版本（v1.0.0 及之前）记录与评测数据基于旧 YOLO 检测模型，详见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/EVALUATION.md](docs/EVALUATION.md)。
+
+> **仓库更名**：GitHub 仓库已由 `ZTxxxx42/yolo-face-access` 更名为 `ZTxxxx42/face-access`（项目名 `face-access`）；本文档及历史记录中的 issue 链接均指向新仓库地址 `https://github.com/ZTxxxx42/face-access`。
 
 在边缘设备上运行的**门禁人脸识别系统**：接入 IPC 摄像头（RTSP）实时视频与单张图片，完成人脸检测、1:N 身份识别、通行决策、通行记录与人员管理，以无人值守后台服务运行。
 
@@ -13,13 +17,13 @@
 | [docs/EVALUATION.md](docs/EVALUATION.md) | 人脸识别离线评测记录（LFW 1:1、开放集 1:N、CPU/GPU 性能基准）与本机端到端功能验证 |
 | [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md) | 业务流程演示指南（非技术人员版）：演示前准备、分幕操作脚本、常见问题与恢复现场 |
 | [GLOSSARY.md](GLOSSARY.md) | 领域术语表（规范用语） |
-| [docs/adr/](docs/adr/) | 架构决策记录（ADR-0001 ~ ADR-0006） |
+| [docs/adr/](docs/adr/) | 架构决策记录（ADR-0001 ~ ADR-0007） |
 | [docs/diagrams/](docs/diagrams/) | 架构 / 流程 / 时序 / ER 图（.drawio 源文件） |
 | [deploy/](deploy/) | systemd unit 与部署环境变量示例（见“部署与运维”） |
 
 ## 核心特性
 
-- **检测与识别分离**：YOLO 负责人脸检测与五点关键点，独立轻量 ArcFace 类特征模型负责人脸识别（开放集 1:N）。
+- **检测与识别分离**：InsightFace SCRFD（`det_500m`）负责人脸检测与五点关键点，独立轻量 ArcFace 类特征模型（`w600k_mbf`）负责人脸识别（开放集 1:N），二者为 InsightFace `buffalo_sc` 官方配对组合。
 - **多帧确认去重**：纯 NumPy 实现 ByteTrack（卡尔曼滤波 + 两阶段 IoU 匹配），同一轨迹只触发一次通行事件，并有身份冷却时间兜底。
 - **通行权限**：有效期（起止日期）+ 按星期设置每日允许时段（支持跨午夜），设备本地时区。
 - **逐脸记录 + 整帧门控**：仅当画面中恰有唯一已登记且权限通过的人员才判定为允许通行，其余情况记录拒绝原因码。
@@ -31,13 +35,13 @@
 - 不做活体检测（已预留 `LivenessChecker` 接口），照片/视频回放可能通过识别。
 - 不直接驱动电锁/韦根等开门硬件（已预留 `AccessActuator` 接口）。
 - 仅适用于受信任局域网，默认 HTTP，不面向公网暴露。
-- 社区权重在自有数据上的准确率有限，默认阈值 `0.45` 为经验占位值；上线前需在真实门禁样本上重新校准（评测工具与已测得结果见 [docs/EVALUATION.md](docs/EVALUATION.md)）。本机 USB 摄像头端到端实测中同一人的相似度在 0.4094~0.9529 间波动，0.4094 低于 `0.45` 被判为陌生人，存在误拒风险（见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5.4 节）。
+- 社区权重在自有数据上的准确率有限，默认阈值 `0.45` 为经验占位值；上线前需在真实门禁样本上重新校准（评测工具与已测得结果见 [docs/EVALUATION.md](docs/EVALUATION.md)；其中历史评测与本机端到端实测基于旧 YOLO 检测模型，切换为 SCRFD 后待重测）。本机 USB 摄像头端到端实测中同一人的相似度在 0.4094~0.9529 间波动，0.4094 低于 `0.45` 被判为陌生人，存在误拒风险（基于旧 YOLO 检测的历史数据，见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5.4 节）。
 
 ## 开发状态
 
 当前版本 **v1.0.0**（变更记录见 [CHANGELOG.md](CHANGELOG.md)），按 [docs/DESIGN.md](docs/DESIGN.md) 第 10 章的里程碑 M0 ~ M7 完成第一版实现：
 
-- [x] 需求追问与设计确认（DESIGN v1.0、ADR 0001~0006、GLOSSARY）
+- [x] 需求追问与设计确认（DESIGN v1.0、ADR 0001~0007、GLOSSARY）
 - [x] M0 工程骨架
 - [x] M1 领域核心
 - [x] M2 存储与媒体
@@ -46,13 +50,13 @@
 - [x] M5 Web 管理服务
 - [x] M6 前端 SPA
 - [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、离线评测脚本、真实权重 CPU/GPU 路径冒烟与双进程 E2E、CPU/GPU 性能基准、LFW 1:1 与开放集 1:N 离线评测、本机 USB 摄像头端到端验证（CPU 路径））
-  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、GPU 下端到端验证、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证（含 GPU 场景）。
+  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、GPU 下端到端验证、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证（含 GPU 场景）。
 
 前端依赖安装、开发、构建、单元测试与 Playwright E2E 的运行命令见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 3 节。
 
 ## 模型权重
 
-模型权重不随仓库分发。请先阅读 [ADR-0006](docs/adr/0006-model-weights-license.md) 了解许可边界，再按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 下载权重、计算 `size_bytes` 与 `sha256`、填写 `models/manifest.json` 并校验（`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`）。`models/*.onnx`、`models/manifest.json` 与 `config/config.yaml` 均不入库，请勿提交。
+模型权重不随仓库分发。当前使用 InsightFace `buffalo_sc.zip` 中的 SCRFD `det_500m.onnx`（检测）与 ArcFace `w600k_mbf.onnx`（特征），清单格式为 schema v2。请先阅读 [ADR-0006](docs/adr/0006-model-weights-license.md) 了解许可边界，再按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 下载权重、计算 `size_bytes` 与 `sha256`、填写 `models/manifest.json` 并校验（`uv run pytest -m models tests/unit/inference/test_models_smoke.py -v`）。`models/*.onnx`、`models/manifest.json` 与 `config/config.yaml` 均不入库，请勿提交。
 
 ## 评测与性能基准
 
@@ -71,7 +75,7 @@ uv run python scripts/evaluate_recognition.py open-set --dataset-dir <数据集�
 uv run python scripts/evaluate_recognition.py benchmark --dataset-dir <数据集目录> --samples 100 --json-out <输出.json>
 ```
 
-数据集来源、参数含义、指标口径与已测得结果（LFW、开放集、CPU/GPU 耗时及局限）见 [docs/EVALUATION.md](docs/EVALUATION.md)；默认阈值 `0.45` 仍为占位值。
+数据集来源、参数含义、指标口径与已测得结果（LFW、开放集、CPU/GPU 耗时及局限）见 [docs/EVALUATION.md](docs/EVALUATION.md)；默认阈值 `0.45` 仍为占位值。注意：文档中的评测数值基于旧 YOLO 检测模型的历史实测，切换为 SCRFD 后尚未重跑，待重测。
 
 ## 部署与运维
 
@@ -212,6 +216,8 @@ sudo journalctl -u face-access-web -u face-access-inference -n 100 --no-pager
 ```
 
 替换特征模型（embedder）属于破坏性变更：旧模板因模型标识不匹配会被跳过，需要重新注册全部人脸模板。
+
+本次检测模型由 YOLO 切换为 SCRFD（`det_500m.onnx`）同属破坏性变更：模型清单 schema 已升至 v2，旧 v1 / YOLO 清单会被明确拒绝。升级时请删除旧检测权重（如 `yolov8n-face.onnx`、`yolo11n-face.onnx`），按 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 放置 `det_500m.onnx` 并重新编写 `models/manifest.json`，再执行 `uv run python scripts/verify_models.py --runtime` 校验；默认 `models.detector.nms_iou` 由 `0.45` 调整为 `0.4`（若本地配置显式写死了旧值，可按需改回或删除该键以使用新默认值）。
 
 ### 3. GPU 组配置
 

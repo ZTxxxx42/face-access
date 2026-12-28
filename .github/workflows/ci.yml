@@ -1,4 +1,4 @@
-# 边缘门禁人脸识别系统（yolo-face-access）持续集成
+# 边缘门禁人脸识别系统（face-access）持续集成
 #
 # 依据 docs/DESIGN.md 10.3 M0 完成标志：
 #   - `uv run pytest` 通过

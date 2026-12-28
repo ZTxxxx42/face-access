@@ -1,15 +1,15 @@
 # 参与贡献（CONTRIBUTING）
 
-感谢关注 **YOLO 门禁人脸识别系统（yolo-face-access）**。本文是开发环境搭建与协作规范的操作指南，适用于所有参与开发、测试与文档编写的人员。
+感谢关注 **SCRFD + ArcFace 门禁人脸识别系统（face-access）**。本文是开发环境搭建与协作规范的操作指南，适用于所有参与开发、测试与文档编写的人员。
 
 开始之前，建议先阅读：
 
 - [README.md](README.md)：项目定位、核心特性与已知边界
 - [docs/DESIGN.md](docs/DESIGN.md)：系统设计文档（v1.0），开发实现的唯一事实来源
 - [GLOSSARY.md](GLOSSARY.md)：领域术语表，代码、文档、提交信息统一使用其中规范用语
-- [docs/adr/](docs/adr/)：架构决策记录（ADR-0001 ~ ADR-0006）
+- [docs/adr/](docs/adr/)：架构决策记录（ADR-0001 ~ ADR-0007）
 
-> **用途声明**：本项目仅用于个人学习与工程实践（非商业用途）。仓库代码采用 MIT 许可；模型权重不随仓库分发，使用前须自行核实其许可，详见 [ADR-0006](docs/adr/0006-model-weights-license.md)。
+> **用途声明**：本项目仅用于个人学习与工程实践（非商业用途）。仓库代码采用 MIT 许可；模型权重不随仓库分发，使用前须自行核实其许可（当前权重来自 InsightFace `buffalo_sc.zip`，官方可能标注仅限非商业研究），详见 [ADR-0006](docs/adr/0006-model-weights-license.md)。
 
 ---
 
@@ -55,7 +55,8 @@ uv sync --extra gpu
 | extra | 内容 | 说明 |
 | --- | --- | --- |
 | `hungarian` | `scipy` | 启用 `tracking.matcher: hungarian` 时使用（启动时校验，缺失则配置校验失败）；默认纯 NumPy 贪心匹配，不安装 |
-| `export` | PyTorch / Ultralytics 等 | **仅开发期**导出 ONNX 权重使用；运行时依赖**禁止**包含 PyTorch（ADR-0001） |
+
+> 运行时依赖**禁止**包含 PyTorch / Ultralytics（ADR-0001）；`export` extra 已随检测模型切换为 SCRFD（`det_500m.onnx`，官方直接提供 ONNX）而移除，权重来源与校验见 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md)。
 
 首次运行前的本地配置（生成文件均不入库）：
 
@@ -66,7 +67,7 @@ cp config/config.example.yaml config/config.yaml
 # 2. 首次启动 Web 管理服务前通过环境变量提供管理员初始口令（≥ 10 字符）
 export FACE_ACCESS__ADMIN__INITIAL_PASSWORD='请自行设置强口令'
 
-# 3. 将权重文件放入 models/ 并生成 models/manifest.json（见 DESIGN 第 8 章与 models/manifest.example.json）
+# 3. 将 SCRFD det_500m.onnx 与 ArcFace w600k_mbf.onnx 放入 models/，并按 docs/MODEL_WEIGHTS.md 生成 schema v2 的 models/manifest.json（示例见 models/manifest.example.json）
 ```
 
 ---

@@ -1,13 +1,13 @@
-# 边缘门禁人脸识别系统设计文档（yolo-face-access）
+# 边缘门禁人脸识别系统设计文档（face-access）
 
 | 项 | 内容 |
 | --- | --- |
-| 文档状态 | 已确认（用户于 2026-12-22 确认设计，第 12 章开放问题已全部拍板） |
-| 版本 | v1.0 |
-| 日期 | 2026-12-22 |
-| 适用仓库 | GitHub 公开仓库 `yolo-face-access`（MIT，默认分支 `main`） |
+| 文档状态 | 已确认（用户于 2026-12-22 确认设计，第 12 章开放问题已全部拍板）；v1.1 于 2026-12-28 按 [ADR-0007](adr/0007-scrfd-arcface-detection.md) 修订：检测模型由 YOLO 切换为 InsightFace SCRFD `det_500m.onnx`（与 ArcFace `w600k_mbf.onnx` 同属官方 `buffalo_sc` 组合），模型清单升为 schema v2 |
+| 版本 | v1.1 |
+| 日期 | 2026-12-28（v1.0：2026-12-22） |
+| 适用仓库 | GitHub 公开仓库 `face-access`（`https://github.com/ZTxxxx42/face-access`，MIT，默认分支 `main`；原仓库名 `yolo-face-access`，2026-12-28 已更名，旧 URL 由 GitHub 自动重定向） |
 | 术语基准 | [`GLOSSARY.md`](../GLOSSARY.md)，本文严格沿用其中术语 |
-| 已定决策 | [`docs/adr/0001`](adr/0001-onnx-runtime-inference.md) ~ [`0006`](adr/0006-model-weights-license.md)（本文不推翻） |
+| 已定决策 | [`docs/adr/0001`](adr/0001-onnx-runtime-inference.md) ~ [`0007`](adr/0007-scrfd-arcface-detection.md)（本文不推翻） |
 | 图表目录 | [`docs/diagrams/`](diagrams/)（`.drawio` 源文件，可编辑；本文同时内嵌 Mermaid 预览） |
 
 > **给首次接触此类项目的读者**：本文按"先看全景、再看规则、最后看接口与落地"的顺序组织。第 2 章讲系统由哪几块组成、为什么这样拆；第 3 章讲一帧画面从摄像头到数据库的全过程；第 4 章讲数据怎么存；第 5 章是最容易出错的边界规则；第 6~9 章是接口、配置、模型资产和生产要求；第 10 章是测试与分阶段里程碑。遇到不熟悉的词，先查 `GLOSSARY.md` 或文末第 11 章"待补充术语"。
@@ -19,7 +19,7 @@
 | 主题 | 结论 | 来源 |
 | --- | --- | --- |
 | 推理运行时 | 全部模型 ONNX，统一 ONNX Runtime；开发机 `onnxruntime-gpu`（CUDA），无 GPU 自动回退 CPU；不绑定 TensorRT/RKNN | ADR-0001 |
-| 模型分工 | YOLO 人脸检测（输出框 + 五点关键点）+ 独立轻量 ArcFace 类特征模型（对齐后提特征），开放集 1:N 余弦比对 | ADR-0002 |
+| 模型分工 | SCRFD 人脸检测（InsightFace `det_500m.onnx`，输出框 + 五点关键点）+ 独立轻量 ArcFace 特征模型（InsightFace `w600k_mbf.onnx`，对齐后提特征），开放集 1:N 余弦比对；二者同属官方 `buffalo_sc` 组合，检测与识别仍分离 | ADR-0002、ADR-0007 |
 | 安全边界 | 第一版不做活体检测、不驱动电锁/韦根，仅预留接口 | ADR-0003 |
 | 运行时形态 | 双进程：推理服务（独占摄像头、仅本机内部 HTTP）+ Web 管理服务（管理员鉴权、业务管理、托管前端） | ADR-0004 |
 | 去重跟踪 | 纯 NumPy 自实现 ByteTrack 核心（卡尔曼 + 两阶段 IoU 匹配 + 轨迹生命周期），外加冷却时间兜底 | ADR-0005 |
@@ -48,7 +48,7 @@
 | --- | --- |
 | 活体检测 | ADR-0003：单目 RGB 活体防护有限；流水线预留 `LivenessChecker` 接口，默认空实现 |
 | 驱动电锁 / 韦根 / 继电器等开门硬件 | ADR-0003：**通行决策**输出到抽象执行器 `AccessActuator`，默认空实现（仅记录日志） |
-| 模型训练与微调 | 使用预训练权重导出 ONNX；训练/导出脚本不属于运行时 |
+| 模型训练与微调 | 直接使用 InsightFace 官方发布的 ONNX 预训练权重（`buffalo_sc`：SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx`）；训练与模型导出/转换工具链不属于本项目（ADR-0007） |
 | 多摄像头 / 多门禁点 | 单边缘设备单输入源；数据结构预留扩展空间但不实现 |
 | 多管理员、角色权限、操作审计 | 单管理员口令登录；登录失败与关键操作写日志 |
 | 公网暴露 / 多租户 / 高可用集群 | 仅局域网部署；单实例双进程 |
@@ -175,8 +175,8 @@ flowchart LR
 ### 2.4 目录结构（规划）
 
 ```text
-yolo-face-access/
-├── pyproject.toml                  # uv 管理；依赖分组：默认、gpu(onnxruntime-gpu)、dev、export(仅开发期导出 ONNX)
+face-access/                        # 仓库 https://github.com/ZTxxxx42/face-access（原名 yolo-face-access，已更名）
+├── pyproject.toml                  # uv 管理；项目名 face-access；依赖分组：默认、cpu/gpu(onnxruntime-gpu)、dev（无 ONNX 导出依赖，ADR-0007）
 ├── uv.lock
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
@@ -231,7 +231,7 @@ yolo-face-access/
 │   │   ├── vision/
 │   │   │   ├── onnx_session.py     # ExecutionProvider 选择与回退
 │   │   │   ├── model_manifest.py   # 清单加载与 sha256 校验
-│   │   │   ├── yolo_face_detector.py
+│   │   │   ├── scrfd_detector.py   # SCRFD 检测器：预处理、九输出解码、NMS（ADR-0007）
 │   │   │   ├── face_aligner.py     # 五点相似变换 → 112×112
 │   │   │   ├── arcface_embedder.py
 │   │   │   └── noop_liveness.py    # 活体检测预留实现的空版本
@@ -308,7 +308,7 @@ yolo-face-access/
 ```mermaid
 flowchart TD
     A["取流线程（15~25 FPS）<br/>读帧 → 丢弃旧帧策略<br/>更新 FrameHub 最新原始帧"] --> B["流水线线程按 detect_fps（默认 5）取样<br/>帧龄超过 max_frame_age_ms 则丢弃"]
-    B --> C["人脸检测（ONNX）<br/>输出框、置信度、五点关键点"]
+    B --> C["人脸检测（ONNX SCRFD det_500m）<br/>九输出解码 + NMS，输出框、置信度、五点关键点"]
     C --> D["ByteTrack 跟踪<br/>卡尔曼预测 + 高/低置信度两阶段 IoU 匹配<br/>轨迹生命周期"]
     D --> E{"已确认轨迹<br/>（命中次数 ≥ confirm_hits）?"}
     E -- 否 --> Z["仅更新轨迹，等待下一帧"]
@@ -320,7 +320,7 @@ flowchart TD
     H --> I["人脸质量校验（尺寸、检测分、清晰度）"]
     I -- 不合格 --> Z3["不识别，等待后续帧重试<br/>（该轨迹仍计入画面人数）"]
     I -- 合格 --> J["活体检测（预留，默认空实现直接通过）"]
-    J --> K["特征提取（ONNX ArcFace 类模型）<br/>L2 归一化"]
+    J --> K["特征提取（ONNX ArcFace w600k_mbf）<br/>L2 归一化"]
     K --> L["开放集 1:N 比对<br/>与内存人脸底库余弦相似度<br/>每人取最高模板分 → 全局最高"]
     L --> M{"最高相似度 ≥ 阈值<br/>且不落入歧义区?"}
     M -- 否 --> N["身份 = 陌生人"]
@@ -341,7 +341,7 @@ flowchart TD
 
 1. **取流**：`FrameSource` 在独立线程里循环读帧，只保留最新一帧到 `FrameHub`（满了就覆盖旧帧，保证延迟不累积）。RTSP 读超时、USB 拔出、视频文件读错都进入重连/恢复逻辑（见 5.8）。
 2. **抽帧**：流水线线程按 `pipeline.detect_fps`（默认 5）节奏取最新原始帧；若最新帧时间戳距现在超过 `camera.max_frame_age_ms`（默认 1500 ms），视为陈旧帧跳过，避免断线恢复后批量补处理旧画面。
-3. **人脸检测**：YOLO 人脸模型输出每张脸的边界框、置信度与五点关键点。过滤规则：置信度 < `detection.conf_threshold` 丢弃；小框（短边 < `tracking.min_box_side_px`）丢弃（降低远处噪声误检）；NMS 去重叠框。
+3. **人脸检测**：InsightFace SCRFD `det_500m.onnx`（ADR-0007）等比缩放 + 零填充到 `models.detector.input_size`（默认 640），一次前向得到 3 个 stride（8/16/32、每位置 2 个 anchor）的 scores/bboxes/keypoints 共 9 个输出，解码为原图坐标并做贪心 NMS，输出每张脸的边界框、置信度与五点关键点。过滤规则：置信度 < `models.detector.conf_threshold`（默认 0.5）丢弃；NMS 按分数降序、IoU > `models.detector.nms_iou`（默认 0.4，与 InsightFace `nms_thresh` 一致）抑制，最多保留 `models.detector.max_detections`（默认 20）张脸；小框（短边 < `tracking.min_box_side_px`）在后续跟踪/质量阶段丢弃（降低远处噪声误检）。
 4. **跟踪**：检测结果送入 ByteTrack 核心（ADR-0005）：先用卡尔曼滤波预测上一帧轨迹在本帧的位置；第一阶段用高分检测框（≥ `high_thresh`）与全部已确认/丢失轨迹按 IoU 匹配；第二阶段用低分检测框（`low_thresh` ~ `high_thresh`）与第一阶段未匹配的轨迹再匹配（挽回遮挡/模糊导致的分数下降）；剩余高分检测框且分数 ≥ `new_track_thresh` 时新建轨迹；已确认轨迹连续未匹配超过 `track_buffer_frames` 帧（默认 30，即第 31 帧仍未匹配）才删除。
 5. **轨迹确认**：新轨迹处于"未确认"状态，累计命中次数达到 `confirm_hits`（默认 2）后转为"已确认"。**只有已确认轨迹才参与事件触发，且计入画面人数**。这个确认机制过滤掉单帧误检，同时是延迟的第一个来源（约 `confirm_hits / detect_fps`，默认 0.4 s）。
 6. **去重预检**：每个轨迹带 `event_emitted` 标志（同一 `track_id` 只触发一次**通行事件**）；另外按去重键查冷却表（见 5.2）。冷却默认 5 秒，兜底"轨迹 A 丢失后同一个人以轨迹 B 重新出现"导致的重复记录。
@@ -349,7 +349,7 @@ flowchart TD
 8. **对齐**：用检测框输出的五点关键点（双眼、鼻尖、嘴角）与 ArcFace 标准 112×112 参考模板做相似变换（`cv2.estimateAffinePartial2D` + `warpAffine`），把人脸摆正裁切。关键点不可用（如落在框外、退化共线）时按质量不合格处理，不硬裁。
 9. **人脸质量校验（识别阶段）**：框尺寸（像素与占画面比例）、检测置信度、清晰度（灰度图拉普拉斯方差）三项同时达标才进入特征提取；不合格则本帧不识别，该轨迹继续参与跟踪并计入画面人数，待后续帧重试。**保守原则：看不清的脸也算"有人"，不能因为看不清就当作没人而放行。**
 10. **活体检测（预留）**：`LivenessChecker.check(aligned_face)` 返回 `passed/score/skipped`；默认 `NoopLivenessChecker` 返回通过且 `skipped=true`。关闭时流水线不产生任何活体相关开销。若开启后不通过，则该脸按拒绝处理（原因码 `liveness_failed` 已预留，第一版不会出现）。
-11. **特征提取**：对齐后的 112×112 RGB 图经 ONNX ArcFace 类模型输出 512 维向量并 L2 归一化。输出维度与模型版本由 `models/manifest.json` 声明，记入模板与诊断信息。
+11. **特征提取**：对齐后的 112×112 RGB 图经 ONNX ArcFace 模型（InsightFace `w600k_mbf.onnx`，ADR-0007）输出 512 维向量并 L2 归一化。输出维度与模型版本由 `models/manifest.json` 声明，记入模板与诊断信息。
 12. **开放集 1:N 比对**：相似度 = 归一化向量的点积（即余弦相似度）。每个**人员**的多张人脸模板取最高分；再取所有人员中的最高分：
     - 最高分 < `recognition.similarity_threshold` → **陌生人**；
     - 最高分 ≥ 阈值，但 `ambiguity_margin > 0` 且（最高分 − 第二高人员分）< 阈值 → 判为无法区分，按拒绝处理（原因码 `ambiguous_match`），不计为陌生人；默认 `ambiguity_margin = 0` 即关闭该规则；
@@ -427,9 +427,9 @@ sequenceDiagram
 | --- | --- | --- |
 | 取样等待 | ≤ 200 ms | 5 FPS 抽帧周期 |
 | 轨迹确认 | 约 0.4 s（默认 `confirm_hits=2`） | 与人脸入镜时刻相关的最长等待；若调成 1 则最快但误检风险高 |
-| 人脸检测（yolo*n-face, 640, ONNX CPU） | 80~150 ms | 候选值，待实测 |
+| 人脸检测（SCRFD det_500m, 640, ONNX CPU） | 80~150 ms | 候选值，待实测（权重约 2.4 MB，ADR-0007） |
 | 对齐 + 质量校验 | 5~10 ms | OpenCV 仿射变换、清晰度计算 |
-| 特征提取（MobileFaceNet 级, 112, ONNX CPU） | 30~80 ms | 候选值，待实测 |
+| 特征提取（ArcFace w600k_mbf, 112, ONNX CPU） | 30~80 ms | 候选值，待实测 |
 | 比对 + 决策 + 去重 | < 5 ms | 500 人 × 4 模板 ≈ 2000×512 点积 |
 | 抓拍图编码 + 写文件 | 10~30 ms | 720p JPEG |
 | SQLite 写入提交 | 5~20 ms | 单条 INSERT + fsync（WAL NORMAL） |
@@ -811,7 +811,7 @@ erDiagram
   4. `top1 < similarity_threshold` → 陌生人。`ambiguity_margin > 0` 且 `top1 - top2 < ambiguity_margin` → 歧义拒绝（`ambiguous_match`）。否则匹配 `p1`。
   5. 空底库（无任何可用模板）→ 一律陌生人。
   6. 边界：`top1 == threshold` 判为匹配（`>=`），测试用例显式覆盖等号。
-- **默认阈值**：`0.45` 为 ArcFace 类余弦相似度的经验**占位值**，不是实测结论；离线评测记录见 `docs/EVALUATION.md`（LFW 1:1 与基于 LFW 的开放集 1:N，后者并非门禁场景），上线前仍必须用 `scripts/evaluate_recognition.py open-set` 在自建门禁样本上按 5.10 流程校准。
+- **默认阈值**：`0.45` 为 ArcFace（`w600k_mbf`）余弦相似度的经验**占位值**，不是实测结论；离线评测记录见 `docs/EVALUATION.md`（LFW 1:1 与基于 LFW 的开放集 1:N，后者并非门禁场景），上线前仍必须用 `scripts/evaluate_recognition.py open-set` 在自建门禁样本上按 5.10 流程校准。
 - **连续帧确认**：不在"相似度"上做多帧投票，而是由**轨迹确认**提供时间稳定性：新轨迹累计命中 ≥ `confirm_hits`（默认 2，约 0.4 s）才触发事件与识别；轨迹存活期间按 `interval_ms` 重复识别并刷新身份，但每个轨迹只触发一次事件（见 5.2）。相似度只用于"这一次识别"的开放集判定。若实测发现单帧误匹配（同一张脸连续几帧在阈值上下抖动）导致问题，可选的增强是"确认时使用最近 K 次识别的身份一致才触发"，第一版不实现，按 YAGNI 留给实测数据决定。
 
 ### 5.2 冷却时间与 `track_id` 的交互
@@ -1106,7 +1106,7 @@ Web 管理服务与推理服务 `/internal/faces/extract` 共用同一映射；�
 | `models.manifest_path` | `{models_dir}/manifest.json` | 模型清单路径 |
 | `models.providers_priority` | `["CUDAExecutionProvider", "CPUExecutionProvider"]` | 按序尝试；仅有实际安装且可用的 EP 被选中；全部失败则启动失败。Linux CPU 设备可改为 `["CPUExecutionProvider"]` |
 | `models.detector.file` / `models.detector.input_size` | manifest 指定 / `640` | 检测模型文件名与输入边长（须与 manifest 一致） |
-| `models.detector.conf_threshold` / `models.detector.nms_iou` | `0.5` / `0.45` | 检测后处理（待校准） |
+| `models.detector.conf_threshold` / `models.detector.nms_iou` | `0.5` / `0.4` | SCRFD 检测后处理（`nms_iou` 与 InsightFace `nms_thresh=0.4` 一致；阈值待校准） |
 | `models.detector.max_detections` | `20` | 单帧最多保留人脸数 |
 | `models.embedder.file` / `models.embedder.input_size` | manifest 指定 / `112` | 特征模型文件与输入边长 |
 | `recognition.similarity_threshold` | `0.45`（**占位，待实测校准**） | 开放集余弦相似度阈值 |
@@ -1151,26 +1151,32 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 ## 8. 模型资产清单（全部 ONNX，运行时仅依赖 ONNX Runtime）
 
 > 本节涉及的具体权重文件名、下载地址与许可条款均标注为**候选 / 待核实**：实施时必须在选定权重后核对实际输入输出规格与许可证，并把结果写入 `models/manifest.json` 与仓库文档，不得凭本文猜测。2026-12-22 的本机实测参考配置（含输入输出规格、关键点顺序与实测结果）见 `docs/MODEL_WEIGHTS.md` 6.5 节；权重文件本身仍不入库，部署时仍应自行核对许可证与规格。
+>
+> **2026-12-28 更新（ADR-0007）**：检测模型已由 YOLO 切换为 InsightFace SCRFD `det_500m.onnx`，特征模型为 InsightFace ArcFace `w600k_mbf.onnx`，二者同属官方 `buffalo_sc.zip`（v0.7 发行版）配套组合；模型清单升为 schema v2（检测器输出布局 `scrfd-kps9`，9 个输出）。下表与 8.2~8.4 已按此更新；`docs/MODEL_WEIGHTS.md` 的权重清单与实测数据由文档维护任务同步。
 
 ### 8.1 模型角色与候选
 
 | 角色 | 候选（待核实） | 输入 | 输出 | 体积量级（候选） | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| 人脸检测 | `yolov8n-face` 或 `yolo11n-face` 的预训练人脸权重导出 ONNX（常见来源为社区基于 Ultralytics YOLOv8/YOLO11 训练的人脸权重，如 "yolov8n-face" / "yolo11n-face"） | 1×3×640×640，RGB，float32，像素值 0~1，letterbox（等比缩放，灰边 114） | 典型为 `(1, 20, 8400)`：4 个框坐标（cx, cy, w, h，输入图坐标）+ 1 个类别分数 + 15 个关键点坐标（5 点 × x,y，输入图坐标）；**通道顺序与是否含 objectness 必须按实际导出核对** | 约 5~12 MB | 每人脸 5 个关键点供对齐（ADR-0002）。单类别（人脸） |
-| 人脸特征 | 轻量 ArcFace 类模型（MobileFaceNet / 类似 `w600k_mbf` 的 512 维模型）导出或官方提供的 ONNX | 1×3×112×112，RGB，float32，`(x - 127.5) / 127.5`（以原训练预处理为准） | `(1, 512)` float32（模型可能已内置 L2 归一化，程序一律再次归一化） | 约 4~13 MB | 输出维度、预处理、是否内置归一化须核对后写入 manifest |
+| 人脸检测 | InsightFace SCRFD `det_500m.onnx`（来自官方 `buffalo_sc.zip`，`https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip`；与特征模型同套官方组合，ADR-0007） | `input.1`，1×3×640×640（ORT 声明动态 H/W，见 8.2），RGB，float32，`(x - 127.5) / 128.0`，等比缩放 + 零填充（**不是** 114 灰边 letterbox） | 9 个输出（全部 2 维、无 batch 维）：scores `443`[12800,1] / `468`[3200,1] / `493`[800,1]、bboxes `446`[12800,4] / `471`[3200,4] / `496`[800,4]、keypoints `449`[12800,10] / `474`[3200,10] / `499`[800,10]（N 按输入尺寸派生，括号内为 640×640 时） | 约 2.4 MB（2524817 B） | 5 关键点供对齐（ADR-0002）；布局 `scrfd-kps9`，strides 8/16/32、num_anchors 2 |
+| 人脸特征 | InsightFace ArcFace `w600k_mbf.onnx`（MobileFaceNet 级 512 维，官方 `buffalo_sc.zip` 内的 ArcFace 特征模型） | 1×3×112×112，RGB，float32，`(x - 127.5) / 127.5`（normalize `minus127.5_div127.5`） | `(1, 512)` float32（程序一律再次 L2 归一化） | 约 4~13 MB | 输出维度、预处理已核对写入 manifest；`embedder_version` 不变，旧底库模板无需重新注册 |
 
-**许可警示（待主代理/用户决策）**：
+**许可警示（已按 ADR-0006 / ADR-0007 更新）**：
 
-- Ultralytics YOLO 的代码与由其导出的权重通常受 **AGPL-3.0** 约束；本项目仓库声明 **MIT**。把 AGPL 权重当"模型资产"随文档分发或在部署中使用，可能产生许可证冲突/义务（尤其公开仓库与商业使用场景）。需要在实施前确认：所选检测权重的实际许可；必要时改选许可兼容的人脸检测权重，或由用户确认接受。
-- InsightFace 的代码为 MIT，但其官方预训练模型（如 `buffalo_sc`/`buffalo_l` 中的检测/特征权重）的发布许可能注明为**仅限非商业研究**；本项目同样需要核实后再用于"正式生产规范"的演示/部署。
-- 结论：**许可核实是模型选型的前置条件**，列入第 12 章开放问题。权重本身一律不入 git（`.gitignore` 忽略 `models/*.onnx`、`models/manifest.json`），仅在 `models/manifest.example.json` 记录规格模板。
+- 检测（SCRFD `det_500m.onnx`）与特征（ArcFace `w600k_mbf.onnx`）均为 **InsightFace 官方预训练权重**（`buffalo_sc` 发行包），InsightFace 代码为 MIT，但官方预训练模型的发布许可**可能标注仅限非商业研究**；本项目仓库代码仍声明 **MIT**，权重本身一律不入库、不随仓库分发（`.gitignore` 忽略 `models/*.onnx`、`models/manifest.json`），仅在 `models/manifest.example.json` 记录规格模板。README 须显著声明权重来源许可与"本项目仅用于个人学习、非商业用途"范围。
+- ~~Ultralytics YOLO 代码与导出权重的 AGPL-3.0 约束~~：切换为 InsightFace 官方权重后本项目不再使用 Ultralytics 权重及导出工具链，不再需要 `export` 依赖组（torch/ultralytics），AGPL 冲突风险相应消除；该风险作为历史记录保留在 ADR-0006 的 Considered Options 中。
+- 商用、对外分发或对外提供服务前，必须重新核实每个权重的许可（见 ADR-0006 Consequences）；核实结果与 `sha256` 写入部署者本地的 `models/manifest.json` 与 `docs/MODEL_WEIGHTS.md`。
 
-### 8.2 检测模型规格（约定，以 manifest 为准）
+### 8.2 检测模型规格（约定，以 manifest 为准；SCRFD，ADR-0007）
 
-- **预处理**：原图等比缩放（长边）到 `input_size`（默认 640），居中放置于 640×640 灰底（114,114,114）画布，记录缩放比与左上偏移；BGR → RGB；`/255.0`；HWC → CHW；加 batch 维。
-- **输出解码**：遍历 8400 个候选（80×80 + 40×40 + 20×20 网格）；取类别分数（若布局含 objectness 则相乘，按实际核对）；分数 ≥ `models.detector.conf_threshold` 保留；框中心/宽高换算回输入图像素再还原到原图坐标；关键点同样映射。NMS：按分数降序，IoU > `models.detector.nms_iou` 抑制；最多保留 `max_detections`。
-- **输出到领域**：`FaceDetection(bbox=(x1,y1,x2,y2), score, landmarks=(5×2) 或 None, source="yolo")`，坐标均为原图像素。
-- 候选权重可先经 `ultralytics` 在开发机导出：`format=onnx, imgsz=640, opset=17, simplify=True, dynamic=False`；导出脚本放 `scripts/export/`，只属于开发依赖组 `export`（含 PyTorch/Ultralytics），**运行时依赖不包含**（ADR-0001）。
+推理与解码规范对齐 InsightFace `model_zoo/scrfd.py`（master 分支）。
+
+- **权重**：`det_500m.onnx`（`buffalo_sc.zip` 解出），`sha256 = 5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a`，`size_bytes = 2524817`。ORT 输入 `input.1`，声明形状 `[1, 3, '?', '?']`（动态 H/W）float32；输出 9 个（见 8.1，全部 2 维无 batch 维）。权重直接以官方 ONNX 使用，**无需任何导出/转换工具链**（移除 v1 的 `ultralytics` 导出说明、`scripts/export/` 与 `export` 依赖组）。
+- **预处理** `preprocess_scrfd(image, input_size)`：输入 uint8、H×W×3；等比缩放 + 零填充（**不是** 114 letterbox，也不拉伸）：记 `im_ratio = h / w`、`model_ratio = input_h / input_w`；若 `im_ratio > model_ratio` 则 `new_h = input_h`、`new_w = max(1, int(new_h / im_ratio))`，否则 `new_w = input_w`、`new_h = max(1, int(new_w * im_ratio))`；`det_scale = new_h / h`；`cv2.resize` 后放入 `input_h×input_w×3` 全 0 画布左上角；BGR → RGB；`(x - 127.5) / 128.0`；float32；NCHW；加 batch → `[1, 3, H, W]`；返回 `(blob, ResizeInfo)`（`scale`、`new_width`、`new_height`、`input_width`、`input_height`、`orig_width`、`orig_height`）。
+- **清单输出规格**：`layout = "scrfd-kps9"`，`strides = (8, 16, 32)`，`num_anchors = 2`，`names = {scores: [3 个输出名], bboxes: [3 个], keypoints: [3 个]}`（实测默认 `443/468/493`、`446/471/496`、`449/474/499`，按模型输出名索引），`keypoint_order` 默认 `["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]`（图像视角规范顺序）。期望输出形状：每 stride `s` 有 `n = (input_h // s) * (input_w // s) * num_anchors`，score `(n, 1)`、bbox `(n, 4)`、keypoint `(n, 10)`（640×640 时为 12800 / 3200 / 800）。
+- **输出解码** `decode_scrfd`：对 3 个 stride 分别处理 3 组输出（允许 `[N, C]` 或 `[1, N, C]`；校验 `N == (input_h // stride) * (input_w // stride) * num_anchors` 且 `C` 分别为 1/4/10，不符抛 `ValueError`）；anchor 中心与 InsightFace 一致（`np.mgrid[:height, :width][::-1]` 行主序 × stride，每中心交错重复 2 次）；`bbox_preds = raw * stride`，`distance2bbox`：`x1 = ax - d0, y1 = ay - d1, x2 = ax + d2, y2 = ay + d3`；`kps_preds = raw * stride`（10 通道 = 5 点 x,y），`distance2kps`：`px = ax + d[:, i], py = ay + d[:, i+1]`（`i ∈ {0,2,4,6,8}`），reshape `(-1, 5, 2)`。**分数直接为置信度**（无 objectness / 类别 sigmoid）：`scores >= models.detector.conf_threshold`（默认 0.5）保留，合并 3 个 stride；bbox 与关键点坐标除以 `det_scale` 还原为原图坐标（不额外裁剪）；按分数稳定降序（`np.argsort(-scores, kind="stable")`）做贪心 NMS（复用通用 `nms_indices`，IoU 阈值 `models.detector.nms_iou` 默认 0.4，与 InsightFace `nms_thresh=0.4` 一致），NMS 后按分数取前 `models.detector.max_detections`（默认 20）。
+- **输出到领域**：`FaceDetection(bbox=(x1,y1,x2,y2), score, landmarks=((x,y) × 5，按 keypoint_order 顺序), source="scrfd")`，坐标均为原图像素；`FakeFaceDetector` 默认 `source` 同为 `"scrfd"`。
+- **检测器实现**：`ScrfdFaceDetector(model, *, input_size=640, conf_threshold=0.5, nms_iou=0.4, max_detections=20, source="scrfd", input_name=None, score_outputs=("443","468","493"), bbox_outputs=("446","471","496"), keypoint_outputs=("449","474","499"), keypoint_order=CANONICAL_KEYPOINT_ORDER, logger=None)`；构造时校验三组输出名各 3 个且全局唯一、均在 `model.output_names` 中，`keypoint_order` 为 5 个规范名排列，`input_name` 默认取 `model.input_names[0]` 或显式存在；`OnnxModel.run(feeds)` 返回全部输出（模型图顺序），检测器依 `model.output_names` 建名字→下标映射取 9 个输出；`warmup(repeats=3)` 用零输入。`__all__ = ["ResizeInfo", "ScrfdFaceDetector", "decode_scrfd", "distance2bbox", "distance2kps", "nms_indices", "preprocess_scrfd"]`。
 
 ### 8.3 特征模型规格（约定，以 manifest 为准）
 
@@ -1184,27 +1190,38 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
   | 左嘴角 | 41.5493 | 92.3655 |
   | 右嘴角 | 70.7299 | 92.2041 |
 
-  说明："左/右"按**图像视角**（被摄者的右眼在画面左侧）。检测模型的关键点顺序必须与上表顺序一致；若候选检测模型关键点顺序不同（如先右眼后左眼），在 `face_aligner` 中按 manifest 声明的顺序映射，并写一个用样本人脸验证"对齐后双眼水平、鼻尖居中"的集成测试。
+  说明："左/右"按**图像视角**（被摄者的右眼在画面左侧）。检测模型的关键点顺序必须与上表顺序一致；SCRFD 的 `keypoint_order` 默认为规范顺序 `["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]`；若未来更换检测模型且关键点顺序不同，在 `face_aligner` 中按 manifest 声明的顺序映射，并写一个用样本人脸验证"对齐后双眼水平、鼻尖居中"的集成测试。
 - **对齐算法**：`cv2.estimateAffinePartial2D(src=检测五点, dst=参考五点, method=cv2.LMEDS)`（相似变换：旋转+等比缩放+平移，不产生剪切变形）；行列式异常或点数不足则判质量不合格；`cv2.warpAffine` 输出 112×112（边界外填 0）。
+- **模型权重**：InsightFace ArcFace `w600k_mbf.onnx`（`buffalo_sc.zip` 随附），输入 `input.1` 1×3×112×112，normalize `minus127.5_div127.5`；与 SCRFD `det_500m.onnx` 为官方同套组合（ADR-0007）。
 - **预处理**：RGB；`(pixel.astype(float32) - 127.5) / 127.5`；HWC→CHW；加 batch。
 - **后处理**：取 `(1, D)` 向量，`D` 须等于 manifest 声明的 `embedding_dim`（默认 512）；L2 归一化（模长过小视为失败）。
 - **模型版本标识**：`embedder_version = "{manifest.id}:{sha256前12位}"`，写入每条 `face_template`；更换特征模型后旧模板被快照跳过（`skipped_model_mismatch`）并在管理界面列出不可用模板，管理员逐一重新注册。
 
 ### 8.4 模型清单与校验（`models/manifest.json`）
 
-`models/manifest.example.json`（入库模板；实际 `manifest.json` 不入库，由部署者按核对结果生成或复制修改）：
+`models/manifest.example.json`（入库模板，**schema v2**，只含占位值；实际 `manifest.json` 不入库，由部署者按核对结果生成或复制修改）：
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "models": {
     "detector": {
-      "id": "yolo11n-face-640",
-      "file": "yolo11n-face.onnx",
-      "sha256": "<64位十六进制，放置权重后计算填入>",
+      "id": "scrfd-500m-640",
+      "file": "det_500m.onnx",
+      "sha256": "<待填写>",
       "size_bytes": 0,
-      "input": {"name": "images", "shape": [1, 3, 640, 640], "layout": "NCHW", "color": "RGB", "scale": "0-1", "letterbox_pad_value": 114},
-      "output": {"name": "output0", "shape": [1, 20, 8400], "layout": "yolov8-face-kpt20", "keypoint_order": ["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]},
+      "input": {"name": "input.1", "shape": [1, 3, 640, 640], "layout": "NCHW", "color": "RGB", "normalize": "minus127.5_div128"},
+      "output": {
+        "layout": "scrfd-kps9",
+        "strides": [8, 16, 32],
+        "num_anchors": 2,
+        "names": {
+          "scores": ["score_8", "score_16", "score_32"],
+          "bboxes": ["bbox_8", "bbox_16", "bbox_32"],
+          "keypoints": ["kps_8", "kps_16", "kps_32"]
+        },
+        "keypoint_order": ["left_eye", "right_eye", "nose", "left_mouth", "right_mouth"]
+      },
       "source_url": "<待填写>",
       "license_note": "<待核实>"
     },
@@ -1223,8 +1240,10 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 }
 ```
 
-- 校验时机：推理服务启动时（必须全部通过才启动）；`scripts/verify_models.py` 可离线单独校验；清单 schema 校验（必填字段、输入尺寸与配置一致）。
-- 校验内容：文件存在、`size_bytes` 与 `sha256` 一致、能创建 ONNX Runtime 会话、用一张 112×112/640×640 的零填充图试跑一次推理并核对输出维度与 manifest 一致。任何一项失败 → 进程退出并打印具体失败项。
+- **schema v1 已废弃**：顶层 `schema_version` 必须为 `2`；旧 v1（`yolov8-face-kpt20` 布局、`scale` / `letterbox_pad_value` 字段）清单会被明确拒绝并提示按 `docs/MODEL_WEIGHTS.md` 重新生成。实际 `models/manifest.json` 的检测器示例见 `docs/MODEL_WEIGHTS.md`：`id: "scrfd-500m-640"`、`sha256: "5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a"`、`size_bytes: 2524817`、`names` 为 `443/468/493`、`446/471/496`、`449/474/499`、`source_url: "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_sc.zip (det_500m.onnx)"`。
+- **detector 字段校验**：`input.shape` 4 维、batch=1、channels=3、H==W>0；`layout` 仅 `NCHW`；`color` 仅 `RGB`；`normalize` 仅 `minus127.5_div128`；`output.layout` 仅 `scrfd-kps9`；`strides == (8, 16, 32)`；`num_anchors == 2`；`scores` / `bboxes` / `keypoints` 各 3 个非空且全局唯一的输出名；`keypoint_order` 为 5 个规范名排列；期望形状按每 stride `n = (input_h // stride) * (input_w // stride) * num_anchors` 派生（score `(n,1)`、bbox `(n,4)`、kps `(n,10)`，640×640 时 n = 12800 / 3200 / 800）。
+- 校验时机：推理服务启动时（必须全部通过才启动）；`scripts/verify_models.py` 可离线单独校验；清单 schema 校验（必填字段、输入尺寸与配置一致、v1 明确拒绝）。
+- 校验内容：文件存在、`size_bytes` 与 `sha256` 一致、能创建 ONNX Runtime 会话、签名校验与零输入试跑。零输入试跑：detector 用 `[1, 3, input_h, input_w]` 零输入实际运行，9 个输出实际形状须等于派生期望形状（允许前导 batch=1 的 3 维形式）；embedder 用 112×112 零输入核对输出维度。`--runtime` 时额外校验：detector 输入名匹配、rank 4、batch=1 / channels=3（动态符号维允许）；9 个输出名集合与 ORT 声明完全一致；每输出 rank 2 或 3（3 维首维必须为 1），最后一维分别为 1 / 4 / 10；**不比对 N**（ORT 声明 N 固定为 640 输入下的值，动态分辨率时实际 N 随输入变化）；embedder 校验保持原逻辑。任何一项失败 → 进程退出并打印具体失败项。
 - 清单文件名中的路径相对 `models_dir`，禁止绝对路径与 `..`。
 
 ### 8.5 执行器（ExecutionProvider）选择策略
@@ -1388,7 +1407,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 | **M0 工程骨架** | 仓库初始化（MIT、`.gitignore`、README 骨架、CONTRIBUTING、CHANGELOG）、uv 与 `pyproject.toml`、配置加载 + 校验 + 示例配置、结构化日志、Alembic 初始空迁移、pytest/ruff 配置、import-linter 规则 | `uv run pytest` 与 `ruff check` 通过；`python -m face_access.web --check-config` 能给出清晰配置错误；CI（可选 GitHub Actions）跑 lint + 单测 |
 | **M1 领域核心** | `domain`：人员、权限判定、开放集匹配、决策与原因码、去重、质量规则、保留期计算；ByteTrack 全实现；全部单测 | `pytest tests/unit` 全绿；示例：命令行打印"某人员在某时刻某画面人数下的通行决策"演示用例 |
 | **M2 存储与媒体** | ORM + 完整迁移、仓储、媒体存储（原子写、路径安全）、schema 版本常量、SQLite PRAGMA/WAL/重试 | 迁移到 head 后表/索引与第 4 章一致；仓储 CRUD 与并发重试集成测试通过 |
-| **M3 推理引擎与流水线** | 配置驱动的 EP 选择与回退、清单校验、YOLO 检测、对齐、特征提取、参数化假实现、跟踪器接入、`pipeline_service` 单帧编排、`GallerySnapshot` 与重载、文件/样例视频输入源 | 本机（开发机）对样例视频真实模型跑通：事件写入数据库、抓拍图生成；`@pytest.mark.models` 冒烟通过；用假模型的全链路集成测试通过；打印单帧各阶段耗时 |
+| **M3 推理引擎与流水线** | 配置驱动的 EP 选择与回退、清单校验（schema v2）、SCRFD 检测（`det_500m.onnx`，9 输出解码）、对齐、特征提取（ArcFace `w600k_mbf.onnx`）、参数化假实现、跟踪器接入、`pipeline_service` 单帧编排、`GallerySnapshot` 与重载、文件/样例视频输入源 | 本机（开发机）对样例视频真实模型跑通：事件写入数据库、抓拍图生成；`@pytest.mark.models` 冒烟通过；用假模型的全链路集成测试通过；打印单帧各阶段耗时 |
 | **M4 推理服务进程** | 内部 HTTP（健康、MJPEG、抓拍/提取、底库重载/状态）、取流线程（RTSP/USB/文件 + 重连）、流水线线程、FrameHub、事件写入含重试与抓拍、Noop 执行器、liveness 空实现、运行状态统计、systemd unit 草稿 | `uvicorn` 启动后：浏览器打开 `/internal/preview.mjpg` 看到标注画面；拔掉/断开输入源后自动重连且健康显示 `reconnecting`；`/internal/health` 返回完整字段 |
 | **M5 Web 管理服务** | 迁移执行、管理员初始化与改密、会话与安全检查、人员/权限/模板/事件/导出/预览/状态全部路由、推理客户端、保留期清理调度、静态托管、错误信封 | 用 `curl`/OpenAPI 页面完成：登录 → 建人员 → 上传注册（触发重载） → 查询事件 → 导出 CSV；首次启动未配初始口令时报错清晰；清理任务日志可见 |
 | **M6 前端 SPA** | Vue 3 + Vite + TS + Element Plus：登录/强制改密、布局与状态条、实时预览 + 抓拍注册、人员列表/新增/编辑/停用/权限时段编辑（含跨午夜提示）、人脸注册与模板管理、通行事件查询（筛选/详情/抓拍图）、CSV 导出 | `npm run build` 产物由 Web 服务托管，浏览器完整走通全部页面；开发期 `npm run dev` 代理正常 |
@@ -1419,7 +1438,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 
 ## 12. 开放问题与确认结果
 
-以下事项已于 2026-12-22 由用户全部确认，均按"默认/倾向"方案执行（其中 Q1 形成 ADR-0006）；第 11 章待补充术语已同步写入 `GLOSSARY.md`。保留原始问题供追溯：
+以下事项已于 2026-12-22 由用户全部确认，均按"默认/倾向"方案执行（其中 Q1 形成 ADR-0006）；第 11 章待补充术语已同步写入 `GLOSSARY.md`。保留原始问题供追溯（2026-12-28 注：Q1 的检测权重选型已由 [ADR-0007](adr/0007-scrfd-arcface-detection.md) 演进为 InsightFace SCRFD `det_500m.onnx`，Ultralytics AGPL 权重不再使用，许可边界见 ADR-0006）：
 
 | # | 问题 | 本文默认/倾向 | 需在何时决定 |
 | --- | --- | --- | --- |

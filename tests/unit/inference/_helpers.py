@@ -339,7 +339,7 @@ def make_detection(
     *,
     score: float = 0.9,
     landmarks: Any = "auto",
-    source: str = "yolo",
+    source: str = "scrfd",
 ) -> FaceDetection:
     """构造检测结果；``landmarks="auto"`` 时自动按 bbox 生成规范 5 点。"""
     lm = make_landmarks(bbox) if landmarks == "auto" else landmarks

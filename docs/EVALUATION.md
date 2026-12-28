@@ -6,7 +6,9 @@
 - 相关文档：[docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md)（权重许可、清单与 GPU 运行库安装）、[docs/DESIGN.md](DESIGN.md) 第 5.10 节（阈值校准流程）、[README.md](../README.md)（部署与运维）。
 - 范围声明：本文中的数字均来自本机实测 JSON 输出，**不是**模型门禁场景下的识别率承诺；LFW 是 1:1 验证协议，不能据此宣称 1:N 门禁识别率。LFW 数据集、权重、`models/manifest.json`、`config/config.yaml` 与评测输出均不入库（见第 2 章与第 4 章）。
 
-> 摘要（2026-12-26 本机实测，RTX 4060 Laptop 8 GB）：
+> **检测模型切换提示（待重测）**：检测模型已由 YOLO（`yolov8n-face.onnx`，`yolov8-face-kpt20`）切换为 InsightFace SCRFD `det_500m.onnx`（`scrfd-kps9`，模型清单 schema v2）。本文第 5 章与第 7 章的全部实测数值均为**基于旧 YOLO 检测的历史结果**（实测日期 2026-12-26）；切换为 SCRFD 后**尚未重跑**任何评测，这些数字不代表当前版本的性能或识别效果，待重测后更新。特征模型（`w600k_mbf.onnx`）未变。
+
+> 摘要（2026-12-26 本机实测，RTX 4060 Laptop 8 GB；**以下数字均为基于旧 YOLO 检测模型的历史结果，切换为 SCRFD 后待重测**）：
 > - GPU 路径（`CUDAExecutionProvider`）已实测可用：100 张 640 输入的人脸检测耗时从 CPU 约 104 ms/张降至约 10.5 ms/张，完整检测+对齐+嵌入从约 119 ms/张降至约 12.6 ms/张（约 9.5 倍）；基准核对确认未静默回退 CPU。
 > - LFW 1:1（6,000 对，配置阈值 0.45）：标准口径（不做质量门控）准确率 0.9239、EER 0.0626；启用运行时质量门控后准确率 0.9565、EER 0.0039，但可评估配对从 5,758 降至 3,169。
 > - 开放集 1:N（LFW 切分，423 个注册身份）：运行时质量门控口径下 Rank-1 0.9994（每身份 1 张注册）/ 0.9988（3 张注册），阈值 0.45 时 FAR 均为 0；跳过质量门控时出现冒充分数高达 0.9570 的误匹配，说明质量门控对开放集识别是必要的。
@@ -35,10 +37,12 @@
 
 | 角色 | 清单 `id` | 文件 | sha256（前 12 位） | 大小（字节） | 输入 / 输出 |
 | --- | --- | --- | --- | --- | --- |
-| 人脸检测 | `yolov8n-face-640` | `yolov8n-face.onnx` | `8a44c310a73b` | 12,639,790 | `images` `[1, 3, 640, 640]` → `output0` `[1, 20, 8400]`（`yolov8-face-kpt20`） |
+| 人脸检测（当前） | `scrfd-500m-640` | `det_500m.onnx` | `5e4447f50245` | 2,524,817 | `input.1` `[1, 3, 640, 640]` → 9 个输出 `scrfd-kps9`（scores `443/468/493`、bboxes `446/471/496`、keypoints `449/474/499`，`strides=[8,16,32]`、`num_anchors=2`） |
+| 人脸检测（历史评测所用） | `yolov8n-face-640` | `yolov8n-face.onnx` | `8a44c310a73b` | 12,639,790 | `images` `[1, 3, 640, 640]` → `output0` `[1, 20, 8400]`（`yolov8-face-kpt20`，已废弃） |
 | 人脸特征 | `arcface-w600k-mbf-512` | `w600k_mbf.onnx` | `9cc6e4a75f0e` | 13,616,099 | `input.1` `[1, 3, 112, 112]` → `516` `[1, 512]`（`l2_normalized=false`） |
 
-- `embedder_version`：`arcface-w600k-mbf-512:9cc6e4a75f0e`（当前特征模型标识；更换权重后旧人脸模板不参与匹配，需重新注册）。
+- **评测模型说明**：本文第 5 章与第 7 章的所有实测数字是在旧 YOLO 检测模型（`yolov8n-face-640`）下测得的；当前代码使用 SCRFD `det_500m.onnx`（schema v2 清单，输入预处理为 BGR→RGB 后 `(x-127.5)/128`、等比缩放 + 零填充，默认 `nms_iou=0.4`），切换后尚未重跑，检测相关数字待重测。
+- `embedder_version`：`arcface-w600k-mbf-512:9cc6e4a75f0e`（当前特征模型标识，特征模型未更换；更换权重后旧人脸模板不参与匹配，需重新注册）。
 - 权重来源、许可风险与完整清单示例见 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 第 6.5 节；权重与 `models/manifest.json` 均为本机文件，不入库。
 - 评测读取的运行时配置（`config/config.yaml`，本机文件，不入库）：
 
@@ -146,8 +150,8 @@ LFW 官方勘误记录了两类标注问题，官方要求结果按原样使用�
 
 ### 4.1 前提
 
-1. **权重与清单**：按 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 将两个权重放入本地 `models/`，并生成 `models/manifest.json`（不入库）。
-2. **本地配置**：复制 `config/config.example.yaml` 为 `config/config.yaml`（不入库）；默认阈值保持 0.45 即可复现本文结果。
+1. **权重与清单**：按 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 将两个权重（当前为 SCRFD `det_500m.onnx` 与 ArcFace `w600k_mbf.onnx`）放入本地 `models/`，并生成 schema v2 的 `models/manifest.json`（不入库；旧 schema v1 / YOLO 清单会被拒绝）。
+2. **本地配置**：复制 `config/config.example.yaml` 为 `config/config.yaml`（不入库）；本文数字使用阈值 0.45 与旧 YOLO 检测模型测得，用当前 SCRFD 版本复现时结果可能不同（待重测）。
 3. **运行环境**：`uv sync --extra gpu`（GPU 基准/评测）或 `uv sync --extra cpu`（仅 CPU）；两个 extra 互斥，切换前先删除 `.venv/`。
 4. **GPU 运行库（本机 Windows）**：运行 GPU 评测前把 CUDA 13 / cuDNN 9 运行库目录前置到 `PATH`（安装步骤见 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 第 7.1 节；路径中的 `<用户名>` 为 Windows 用户名占位）：
 
@@ -214,6 +218,8 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 ---
 
 ## 5. 实测结果
+
+> **以下 5.1–5.4 节均为基于旧 YOLO 检测模型（`yolov8n-face.onnx`）的历史实测结果（2026-12-26），切换为 SCRFD `det_500m.onnx` 后尚未重测**；保留原文数字仅供对照，不代表当前版本的性能与识别效果。
 
 ### 5.1 性能基准（`benchmark`，100 张 LFW 图片）
 
@@ -389,7 +395,7 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 
 ### 6.3 尚未验证项
 
-以下项目本次**未**覆盖，仍由 [issue #13](https://github.com/ZTxxxx42/yolo-face-access/issues/13) 跟踪：
+以下项目本次**未**覆盖，仍由 [issue #13](https://github.com/ZTxxxx42/face-access/issues/13) 跟踪（GitHub 仓库已由 `ZTxxxx42/yolo-face-access` 更名为 `ZTxxxx42/face-access`，链接指向新地址）：
 
 - **真实 Linux 目标机**：systemd 双服务、`--extra gpu` 在 Linux 上的 CUDA/cuDNN 加载、驱动兼容性与 `SupplementaryGroups=video render` 设备权限；
 - **真机 RTSP / IPC 摄像头联调**：取流、丢帧、夜间/逆光、运动模糊、摄像头安装高度与俯角对检测与识别的影响；
@@ -397,15 +403,17 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 - **GPU 端到端验证**：本机 USB 摄像头端到端验证走 `CPUExecutionProvider`（第 5.4 节），GPU 仅完成离线 benchmark 与模型清单校验，尚未在 GPU 下跑完整 Web + 推理 + 摄像头链路与性能；
 - **Web multipart 上传图片成功注册的真实端到端链路**：第 5.4 节的端到端验证走摄像头抓拍注册，上传预览帧只走到质量门控 422；上传注册成功路径目前由单元测试 / 集成测试与前端 E2E 覆盖；
 - **`person_disabled` 之外的权限原因码的真实触发**：`permission_not_yet_valid`、`permission_expired`、`out_of_schedule`、`multiple_faces`、`ambiguous_match` 在端到端链路中的真实触发尚未验证（目前由单元测试 / 集成测试覆盖）；
-- 特征模型或检测模型更换后的重新评测（旧模板也会因 `embedder_version` 变化而失效）；
+- **检测模型已由 YOLO 切换为 SCRFD `det_500m.onnx`（清单 schema v2）后的重新评测**：本文全部评测数字均为旧 YOLO 检测期的历史结果，`lfw-verify`、`open-set`、`benchmark` 与 USB 端到端链路均待重跑；特征模型若更换，旧模板也会因 `embedder_version` 变化而失效；
 - 不同并发/长时间运行下的性能与内存稳定性（本次 benchmark 为单进程离线测量）。
 
 ---
 
 ## 7. 结论与后续
 
+> **以下结论基于旧 YOLO 检测模型的历史评测结果（2026-12-26），检测模型切换为 SCRFD `det_500m.onnx` 后待重测**；阈值校准与端到端流程性结论仍参考适用，检测/识别/性能数值需以重测结果为准。
+
 1. **性能**：在本机（Windows 11 + RTX 4060 Laptop 8 GB）上，GPU（`CUDAExecutionProvider`）已实测可用且未静默回退 CPU；640 输入下的人脸检测+对齐+嵌入合计约 12.6 ms/张（79.2 帧/秒），相对 CPU 的约 119.5 ms/张（8.4 帧/秒）提升约 9.5 倍。CPU 路径均值 119 ms、p95 约 197 ms，可满足默认 `detect_fps: 5`（200 ms 预算）但余量较小；GPU 路径余量充足。部署目标机（Linux）上仍需按 [README.md](../README.md)“GPU 组配置”完成驱动、运行库与设备权限验证。
-2. **识别效果**：LFW 1:1 验证在本机权重与配置 0.45 下达到准确率 0.9239（标准口径）/ 0.9565（运行时质量门控口径），EER 0.0626 / 0.0039；10 折交叉验证（折划分符合官方 View 2 分组）的合并准确率为 0.9620 / 0.9959。该结果说明“YOLO 检测 + 5 点对齐 + ArcFace 类 512 维嵌入”的链路在无约束人脸上基本可用，但**它不是门禁 1:N 识别率**。
+2. **识别效果（旧 YOLO 检测期历史结果，待用 SCRFD 重测）**：LFW 1:1 验证在旧 YOLO 检测模型、本机权重与配置 0.45 下达到准确率 0.9239（标准口径）/ 0.9565（运行时质量门控口径），EER 0.0626 / 0.0039；10 折交叉验证（折划分符合官方 View 2 分组）的合并准确率为 0.9620 / 0.9959。该结果说明“旧 YOLO 检测 + 5 点对齐 + ArcFace 类 512 维嵌入”的链路在无约束人脸上基本可用（当前代码为 SCRFD `det_500m` 检测 + 5 点对齐 + ArcFace 类 512 维嵌入，待重测），但**它不是门禁 1:N 识别率**。
 3. **质量门控是开放集识别的关键**：跳过质量门控时出现 0.9570 的高分冒充分数与 2.6% 误识别率；启用运行时质量门控后，0.45 阈值下 FAR 为 0、误识别率 ≤ 0.0006，但会拒绝约 26% 的图片并降低注册图可用率。实际部署应引导用户提供高质量注册照，并关注质量拒绝码的分布。
 4. **阈值仍待真实场景校准**：在本 LFW 切分下运行时口径推荐阈值约 0.37~0.41，说明 0.45 处于同一量级且偏保守；但最终阈值必须在真实门禁点位的摄像头样本上重新校准（[docs/DESIGN.md](DESIGN.md) 第 5.10 节），并将结论与样本说明写入 `config.yaml` 注释和本文档。本次未改动 `config/config.example.yaml` 的默认值。
 5. **端到端主链路已在本机 USB 摄像头（CPU 路径）实测通过**：在 Windows 11 + 内置 USB 摄像头（1280×720）上，Web 管理服务 + 推理服务双进程完成登录强制改密 → 摄像头取流 → 抓拍注册 2 个模板 → `allowed` → 停用后 `denied/person_disabled` → 恢复启用的完整链路，SQLite、媒体文件与 `/api/events` 逐项一致（第 5.4 节）。该验证走 `CPUExecutionProvider`，GPU 端到端仍待验证；同一人同一机位的相似度在 0.4094~0.9529 间波动，0.4094 低于 0.45 被判为陌生人，再次说明 0.45 需要真实场景标定与多模板注册。

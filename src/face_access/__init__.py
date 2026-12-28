@@ -1,4 +1,4 @@
-"""yolo-face-access：边缘门禁人脸识别系统。
+"""face-access：基于 SCRFD + ArcFace 的边缘门禁人脸识别系统。
 
 代码按"模块化单体 + 端口适配器"分为五层（依赖方向由 import-linter 强制，见 DESIGN 2.3）：
 

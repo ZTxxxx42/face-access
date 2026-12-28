@@ -1,13 +1,13 @@
 [project]
-name = "yolo-face-access"
+name = "face-access"
 version = "1.0.0"
-description = "边缘门禁人脸识别系统：ONNX Runtime 推理（YOLO 人脸检测 + ArcFace 特征）+ 双进程（推理服务 / Web 管理服务）"
+description = "边缘门禁人脸识别系统：ONNX Runtime 推理（SCRFD 人脸检测 + ArcFace 特征）+ 双进程（推理服务 / Web 管理服务）"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-authors = [{ name = "yolo-face-access contributors" }]
-keywords = ["face-recognition", "access-control", "onnxruntime", "yolo", "edge"]
+authors = [{ name = "face-access contributors" }]
+keywords = ["face-recognition", "access-control", "onnxruntime", "scrfd", "arcface", "edge"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",
@@ -41,12 +41,6 @@ cpu = ["onnxruntime>=1.20"]
 gpu = ["onnxruntime-gpu>=1.20"]
 # 仅当 tracking.matcher = "hungarian" 时需要（DESIGN Q7）；默认 greedy 为纯 NumPy 实现
 hungarian = ["scipy>=1.13"]
-# 仅开发期导出 ONNX 权重时使用（ADR-0001：运行时依赖不含 torch / ultralytics）
-export = [
-    "torch>=2.5",
-    "ultralytics>=8.3",
-    "onnx>=1.17",
-]
 
 [dependency-groups]
 dev = [

@@ -1,4 +1,4 @@
-<mxfile host="app.diagrams.net" agent="yolo-face-access design" version="24.0.0" type="device">
+<mxfile host="app.diagrams.net" agent="face-access design" version="24.0.0" type="device">
   <diagram id="04 跨进程时序（抓拍注册 / 预览 / 底库重载）" name="04 跨进程时序（抓拍注册 / 预览 / 底库重载）">
     <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1340" pageHeight="1060" math="0" shadow="0">
       <root>
