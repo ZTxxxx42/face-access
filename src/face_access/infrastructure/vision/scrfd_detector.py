@@ -11,7 +11,8 @@
   叠加 anchor 中心后按 ``det_scale`` 反映射回原图（不裁剪）。
 - 阈值：``scores >= conf_threshold``（分数直接作为置信度）；按分数降序稳定
   排序后做贪心 NMS（IoU 阈值默认 0.4，与 InsightFace ``nms_thresh=0.4``
-  一致），最多保留 ``max_detections`` 个。
+  一致；框面积与交集均按 InsightFace 官方含端点约定
+  ``(x2 - x1 + 1) * (y2 - y1 + 1)`` 计算），最多保留 ``max_detections`` 个。
 - 关键点：SCRFD 原始顺序即 ArcFace 规范顺序（左眼、右眼、鼻尖、左嘴角、
   右嘴角，图像视角）；仍按 ``keypoint_order`` 重排到规范顺序。
 """
@@ -169,7 +170,14 @@ def distance2kps(points: np.ndarray, distance: np.ndarray) -> np.ndarray:
 
 
 def nms_indices(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> np.ndarray:
-    """贪心 NMS，返回保留框索引（按分数降序，int64）。"""
+    """贪心 NMS，返回保留框索引（按分数降序，int64）。
+
+    框面积与交集均与 InsightFace 官方 ``nms`` 一致，采用含端点像素的公式：
+    ``area = (x2 - x1 + 1) * (y2 - y1 + 1)``，
+    ``inter = max(xx2 - xx1 + 1, 0) * max(yy2 - yy1 + 1, 0)``（面积再用
+    ``np.maximum(..., 0)`` 保证非负）；IoU ``= 交集 / (面积之和 - 交集)``，
+    ``IoU <= iou_threshold`` 的框保留。
+    """
     boxes_arr = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
     scores_arr = np.asarray(scores, dtype=np.float64).reshape(-1)
     count = boxes_arr.shape[0]
@@ -181,7 +189,7 @@ def nms_indices(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> 
     y1 = boxes_arr[:, 1]
     x2 = boxes_arr[:, 2]
     y2 = boxes_arr[:, 3]
-    areas = np.maximum(x2 - x1, 0.0) * np.maximum(y2 - y1, 0.0)
+    areas = np.maximum((x2 - x1 + 1.0) * (y2 - y1 + 1.0), 0.0)
     order = np.argsort(-scores_arr, kind="stable")
     keep: list[int] = []
     while order.size > 0:
@@ -194,7 +202,7 @@ def nms_indices(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> 
         yy1 = np.maximum(y1[current], y1[rest])
         xx2 = np.minimum(x2[current], x2[rest])
         yy2 = np.minimum(y2[current], y2[rest])
-        inter = np.maximum(xx2 - xx1, 0.0) * np.maximum(yy2 - yy1, 0.0)
+        inter = np.maximum(xx2 - xx1 + 1.0, 0.0) * np.maximum(yy2 - yy1 + 1.0, 0.0)
         union = areas[current] + areas[rest] - inter
         with np.errstate(divide="ignore", invalid="ignore"):
             iou_vals = np.where(union > 0.0, inter / union, 0.0)

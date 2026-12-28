@@ -355,6 +355,37 @@ class TestDistance2Kps:
 # --------------------------------------------------------------------------- nms_indices
 
 
+def insightface_nms_reference(
+    boxes: np.ndarray, scores: np.ndarray, thresh: float
+) -> list[int]:
+    """InsightFace 官方 ``model_zoo/scrfd.py::nms`` 的 NumPy 参考实现（含端点 +1 口径）。
+
+    仅用于对拍；``scores`` 需互不相同，以规避官方实现非稳定 ``argsort`` 在并列
+    分数上的顺序差异。
+    """
+    x1 = boxes[:, 0]
+    y1 = boxes[:, 1]
+    x2 = boxes[:, 2]
+    y2 = boxes[:, 3]
+    areas = (x2 - x1 + 1) * (y2 - y1 + 1)
+    order = scores.argsort()[::-1]
+    keep: list[int] = []
+    while order.size > 0:
+        i = order[0]
+        keep.append(int(i))
+        xx1 = np.maximum(x1[i], x1[order[1:]])
+        yy1 = np.maximum(y1[i], y1[order[1:]])
+        xx2 = np.minimum(x2[i], x2[order[1:]])
+        yy2 = np.minimum(y2[i], y2[order[1:]])
+        w = np.maximum(0.0, xx2 - xx1 + 1)
+        h = np.maximum(0.0, yy2 - yy1 + 1)
+        inter = w * h
+        ovr = inter / (areas[i] + areas[order[1:]] - inter)
+        inds = np.where(ovr <= thresh)[0]
+        order = order[inds + 1]
+    return keep
+
+
 class TestNmsIndices:
     def test_empty_input(self) -> None:
         result = nms_indices(np.zeros((0, 4)), np.zeros((0,)), 0.4)
@@ -368,9 +399,63 @@ class TestNmsIndices:
     def test_suppresses_overlap_above_threshold(self) -> None:
         boxes = np.array([[0, 0, 2, 1], [0, 0, 1, 1]], dtype=np.float32)
         scores = np.array([0.9, 0.8], dtype=np.float32)
-        # IoU = 1 / (2 + 1 - 1) = 0.5；0.4 阈值下抑制，0.5 阈值下保留
+        # 含端点 +1 口径：面积 A = 3×2 = 6，面积 B = 2×2 = 4，
+        # 交集 = 2×2 = 4，IoU = 4 / (6 + 4 - 4) = 2/3 ≈ 0.6667
         assert nms_indices(boxes, scores, 0.4).tolist() == [0]
+        assert nms_indices(boxes, scores, 0.6).tolist() == [0]
+        assert nms_indices(boxes, scores, 0.67).tolist() == [0, 1]
+
+    def test_iou_equal_to_threshold_is_kept(self) -> None:
+        # 含端点 +1 口径：A = [0,0,3,1] 面积 4×2 = 8，B = [1,0,4,1] 面积 4×2 = 8；
+        # 交集 = [1,3]×[0,1] = 3×2 = 6；IoU = 6 / (8 + 8 - 6) = 0.6
+        # （无 +1 口径下交集宽度为 2，IoU = 2 / (3 + 3 - 2) = 0.5）
+        boxes = np.array([[0, 0, 3, 1], [1, 0, 4, 1]], dtype=np.float32)
+        scores = np.array([0.9, 0.8], dtype=np.float32)
+
+        # IoU 恰等于阈值（<= 保留）
+        assert nms_indices(boxes, scores, 0.6).tolist() == [0, 1]
+        # 阈值略低于 IoU（0.59 < 0.6）即抑制
+        assert nms_indices(boxes, scores, 0.59).tolist() == [0]
+        # 0.5 阈值下抑制也印证 +1 口径：旧无 +1 口径算得 0.5 会保留
+        assert nms_indices(boxes, scores, 0.5).tolist() == [0]
+
+    def test_exact_half_iou_boundary(self) -> None:
+        # A = [0,0,1,1] 面积 2×2 = 4；B = [0,0,3,1] 面积 4×2 = 8；
+        # 交集 = [0,1]×[0,1] = 2×2 = 4；IoU = 4 / (4 + 8 - 4) = 0.5
+        boxes = np.array([[0, 0, 1, 1], [0, 0, 3, 1]], dtype=np.float32)
+        scores = np.array([0.9, 0.8], dtype=np.float32)
+
         assert nms_indices(boxes, scores, 0.5).tolist() == [0, 1]
+        assert nms_indices(boxes, scores, 0.49).tolist() == [0]
+
+    def test_edge_contact_counts_as_intersection(self) -> None:
+        # 仅共享一列像素（含端点约定）：A = [0,0,1,1] 面积 4，B = [1,0,2,1] 面积 4，
+        # 交集 = [1,1]×[0,1] = 1×2 = 2，IoU = 2 / (4 + 4 - 2) = 1/3 ≈ 0.3333
+        # （无 +1 口径下交集体积为 0，任意阈值都会保留）
+        boxes = np.array([[0, 0, 1, 1], [1, 0, 2, 1]], dtype=np.float32)
+        scores = np.array([0.9, 0.8], dtype=np.float32)
+
+        assert nms_indices(boxes, scores, 0.4).tolist() == [0, 1]
+        assert nms_indices(boxes, scores, 0.3).tolist() == [0]
+
+    def test_corner_contact_counts_as_intersection(self) -> None:
+        # 仅共享一个角点像素：A = [0,0,1,1] 面积 4，B = [1,1,2,2] 面积 4，
+        # 交集 = 1×1 = 1，IoU = 1 / (4 + 4 - 1) = 1/7 ≈ 0.1429
+        boxes = np.array([[0, 0, 1, 1], [1, 1, 2, 2]], dtype=np.float32)
+        scores = np.array([0.9, 0.8], dtype=np.float32)
+
+        assert nms_indices(boxes, scores, 0.15).tolist() == [0, 1]
+        assert nms_indices(boxes, scores, 0.14).tolist() == [0]
+        # 无 +1 口径下交集为 0，即使阈值 0 也会保留
+        assert nms_indices(boxes, scores, 0.0).tolist() == [0]
+
+    def test_point_box_has_unit_area_under_inclusive_convention(self) -> None:
+        # 单像素点框 [5,5,5,5] 面积为 (5-5+1)×(5-5+1) = 1，两个同位置点框 IoU = 1
+        boxes = np.array([[5, 5, 5, 5], [5, 5, 5, 5]], dtype=np.float32)
+        scores = np.array([0.9, 0.8], dtype=np.float32)
+
+        assert nms_indices(boxes, scores, 0.4).tolist() == [0]
+        assert nms_indices(boxes, scores, 1.0).tolist() == [0, 1]
 
     def test_output_sorted_by_score_desc(self) -> None:
         boxes = np.array(
@@ -379,10 +464,21 @@ class TestNmsIndices:
         scores = np.array([0.6, 0.9, 0.7], dtype=np.float32)
         assert nms_indices(boxes, scores, 0.4).tolist() == [1, 2, 0]
 
+    def test_equal_scores_preserve_input_order(self) -> None:
+        boxes = np.array(
+            [[0, 0, 1, 1], [10, 10, 11, 11], [20, 20, 21, 21]], dtype=np.float32
+        )
+        scores = np.array([0.8, 0.8, 0.8], dtype=np.float32)
+        assert nms_indices(boxes, scores, 0.4).tolist() == [0, 1, 2]
+
     def test_zero_area_boxes_not_suppressed(self) -> None:
-        boxes = np.array([[5, 5, 5, 5], [20, 20, 21, 21]], dtype=np.float32)
-        scores = np.array([0.8, 0.7], dtype=np.float32)
-        assert nms_indices(boxes, scores, 0.4).tolist() == [0, 1]
+        # 含端点 +1 口径下宽或高退化为 0（x2 = x1 - 1 或 y2 = y1 - 1）时面积为 0；
+        # 并集为 0 时 IoU 记 0.0，不能产生 NaN
+        boxes = np.array(
+            [[5, 5, 4, 6], [5, 5, 4, 6], [10, 10, 11, 9]], dtype=np.float32
+        )
+        scores = np.array([0.9, 0.8, 0.7], dtype=np.float32)
+        assert nms_indices(boxes, scores, 0.4).tolist() == [0, 1, 2]
 
     def test_iou_threshold_validation(self) -> None:
         boxes = np.zeros((1, 4))
@@ -391,6 +487,31 @@ class TestNmsIndices:
             nms_indices(boxes, scores, 1.5)
         with pytest.raises(ValueError, match="iou_threshold"):
             nms_indices(boxes, scores, -0.1)
+
+    @pytest.mark.parametrize("threshold", [0.0, 0.15, 0.3, 0.4, 0.5, 0.6, 0.7, 1.0])
+    def test_matches_insightface_reference_nms(self, threshold: float) -> None:
+        # 分数互不相同，避开官方非稳定 argsort 在并列分数上的顺序差异
+        boxes = np.array(
+            [
+                [0, 0, 3, 1],
+                [1, 0, 4, 1],
+                [0, 0, 1, 1],
+                [1, 1, 2, 2],
+                [0, 0, 20, 20],
+                [10, 10, 30, 30],
+                [50, 50, 60, 60],
+                [50, 50, 60, 60],
+                [200, 200, 210, 210],
+            ],
+            dtype=np.float64,
+        )
+        scores = np.array(
+            [0.95, 0.9, 0.88, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6], dtype=np.float64
+        )
+
+        expected = insightface_nms_reference(boxes, scores, threshold)
+        actual = nms_indices(boxes, scores, threshold).tolist()
+        assert actual == expected
 
 
 # --------------------------------------------------------------------------- decode_scrfd
@@ -559,7 +680,9 @@ class TestDecodeScrfd:
 
     def test_nms_suppresses_overlapping_lower_score_by_default(self) -> None:
         outputs = empty_outputs()
-        # 中心 (80, 80) 与 (88, 80)，同尺寸 32×32 框，IoU = 768 / 1280 = 0.6
+        # 中心 (80, 80) 与 (88, 80)，框为 (64,64,96,96) 与 (72,64,104,96)；
+        # 含端点 +1 口径：面积 = 33×33 = 1089，交集 = 25×33 = 825，
+        # IoU = 825 / (1089 + 1089 - 825) = 825 / 1353 ≈ 0.60976
         put_detection(
             outputs, 0, anchor_index_for(10, 10, 8), score=0.8, bbox=(2.0, 2.0, 2.0, 2.0)
         )
@@ -573,6 +696,9 @@ class TestDecodeScrfd:
         assert detections[0].score == pytest.approx(0.9)
         assert detections[0].bbox == pytest.approx((72.0, 64.0, 104.0, 96.0))
 
+        # 0.6 < 0.60976 → 抑制（无 +1 口径算得 0.6 会被保留）
+        assert len(decode_scrfd(outputs, make_info(), nms_iou=0.6)) == 1
+        # 0.61 >= 0.60976 → 两个框都保留
         both = decode_scrfd(outputs, make_info(), nms_iou=0.61)
         assert [round(det.score, 4) for det in both] == [0.9, 0.8]
 
