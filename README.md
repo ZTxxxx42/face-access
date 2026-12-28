@@ -280,6 +280,32 @@ timedatectl status        # 确认 System clock synchronized: yes
 
 **备份建议**：每日用 `sqlite3 face_access.db ".backup ..."` 备份数据库并另行备份 `/etc/face-access/`（含凭据，备份文件权限须收紧）；`/var/lib/face-access/media/` 中的注册照与抓拍图可按需备份，其中特征已存于数据库，抓拍图按保留期清理、优先级较低。
 
+### 5. 反向代理与 HTTPS（可选）
+
+默认仅面向受信任局域网明文 HTTP（见上文安全提示）。若局域网不可信或经公网访问，应前置 TLS 反向代理（如 nginx），并注意三点：
+
+1. **收紧监听地址并启用 Secure Cookie**：反代与 Web 同机时，在 `/etc/face-access/face-access.env` 设 `FACE_ACCESS__WEB__HOST=127.0.0.1`，仅让 nginx 对外暴露 443；同时设置 `FACE_ACCESS__WEB__SESSION__SECURE=true`（或在 `/etc/face-access/config.yaml` 写 `web.session.secure: true`），使会话 Cookie 带 `Secure` 标记，修改后重启 Web 服务生效。
+2. **保留原始 Host 与转发头**：nginx 反代必须透传 `Host` 与 `X-Forwarded-For` / `X-Forwarded-Proto`（登录同源校验与安全 Cookie 依赖它们）：
+
+   ```nginx
+   server {
+       listen 443 ssl;
+       server_name face-access.example.internal;
+       ssl_certificate     /etc/nginx/tls/face-access.crt;
+       ssl_certificate_key /etc/nginx/tls/face-access.key;
+       location / {
+           proxy_pass http://127.0.0.1:8000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+   预览 MJPEG（`/api/preview/*`）为长连接流，保持 nginx 默认 `proxy_buffering on` 可能引入延迟，可在对应 location 设 `proxy_buffering off`。
+
+3. **代理头信任边界**：Web 进程由 uvicorn 启动，默认只信任来自 `127.0.0.1` 的 `X-Forwarded-For`；同机 nginx 无需额外配置。若反代部署在另一台主机，其转发头会被忽略、所有请求的客户端 IP 都记为反代地址（登录限流将按“管理员 + 反代 IP”共享计数，外部多次失败会锁住管理员），须在 `face-access-web.service` 中增加 `Environment=FORWARDED_ALLOW_IPS=<反代主机IP>` 后重启 Web（仅填反代主机地址，**不要设为 `*`**）。所有健康检查、登录与接口调用均走 https 地址。
+
 ## 许可
 
 代码以 [MIT License](LICENSE) 发布；模型权重不包含在本仓库内，受其各自许可约束。

@@ -62,7 +62,7 @@ CI（`.github/workflows/ci.yml`）两个 job：后端 Python 3.12 跑 `ruff chec
 ## 约定与红线
 
 - **绝不提交**：`models/*.onnx`、`models/*.pt`、`models/manifest.json`、`config/config.yaml`、`.env`、`data/`、数据库文件、真实人员照片/抓拍图、权重或任何真实口令/RTSP 凭据；示例文件只写占位值。
-- **测试**：`tests/unit`（纯逻辑，FakeClock/假端口）、`tests/integration`（临时 SQLite、假模型）、`tests/e2e`；前端 `frontend/e2e` 用 `page.route` mock 全部 `/api/**`，不依赖后端与权重。单元测试不得依赖摄像头、真实权重或网络。
+- **测试**：`tests/unit`（纯逻辑，FakeClock/假端口）、`tests/integration`（临时 SQLite、假模型，含 Web API 链路：登录/改密、人员与权限、人脸注册、事件查询/抓拍图/CSV 导出、保留期清理；仓库无独立 `tests/e2e` 目录）；前端 `frontend/e2e` 用 `page.route` mock 全部 `/api/**`，不依赖后端与权重。单元测试不得依赖摄像头、真实权重或网络。
 - **文档**：使用 `GLOSSARY.md` 规范术语（如"人脸底库""人脸注册"）；用户可见变更记入 `CHANGELOG.md`（Keep a Changelog，未发布变更放 `[Unreleased]`）；架构/关键技术决策变化先更新 ADR 再同步 `docs/DESIGN.md`（图表源文件在 `docs/diagrams/`）。
 - **提交**：Conventional Commits + 简体中文说明（如 `feat(domain): ...`）。
 - **Windows 开发机**：git 的 `LF will be replaced by CRLF` 提示属正常现象；部署目标是 Linux + systemd（`deploy/systemd/`，操作步骤见 `README.md`“部署与运维”）。本机启用 GPU（`uv sync --extra gpu` + `onnxruntime-gpu` 1.32.0）时，运行前需把仓库外的 CUDA 13 / cuDNN 9 运行库目录前置到 `PATH`：PowerShell `$env:PATH = "C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin;" + $env:PATH`，Git Bash `export PATH="/c/Users/<用户名>/AppData/Local/face-access/cuda13/bin:$PATH"`（实测步骤见 `docs/MODEL_WEIGHTS.md` 7.1.1 节）。缺失 cuDNN 不会回退 CPU，推理服务会在首次推理校验时以 `ModelLoadError` 启动失败。

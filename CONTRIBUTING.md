@@ -78,7 +78,7 @@ export FACE_ACCESS__ADMIN__INITIAL_PASSWORD='请自行设置强口令'
 
 | 目的 | 命令 | 说明 |
 | --- | --- | --- |
-| 运行全部测试 | `uv run pytest -q` | 单元 + 集成 + 端到端（不依赖摄像头、模型权重、网络） |
+| 运行全部测试 | `uv run pytest -q` | 单元 + 集成（含 Web API 链路，不依赖摄像头、模型权重、网络） |
 | 模型冒烟测试 | `uv run pytest -m models` | 需本机放置真实权重与 `models/manifest.json`；**CI 不跑**，无权重时自动跳过 |
 | 代码风格与静态检查 | `uv run ruff check .` | 提交前必须通过 |
 | 分层依赖校验 | `uv run lint-imports` | 按 `pyproject.toml` 中的 import-linter 契约校验 DESIGN 2.3 的依赖铁律 |
@@ -138,12 +138,11 @@ inference / web（入口层，组装根：读配置、建对象、注入端口�
 - **TDD 推进**：先写失败测试（红）→ 实现至通过（绿）→ 重构。每个里程碑的完成标志至少对应一个自动化测试或明确的手工演示步骤。
 - **分层与依赖**：
   - `tests/unit/`：领域规则、ByteTrack、质量规则、保留期、应用用例（使用假端口），全量 < 5 s，每次提交运行。
-  - `tests/integration/`：临时 SQLite、仓储与迁移、假检测器/假特征提取器跑流水线、Web API，不依赖摄像头与模型权重。
-  - `tests/e2e/`：通过管理 API 走通"登录 → 注册 → 通行 → 查询 → 导出 → 清理"。
+  - `tests/integration/`：临时 SQLite、仓储与迁移、假检测器/假特征提取器跑流水线、Web API 链路（`test_web_*.py` 分模块覆盖登录/改密、人员与权限、人脸注册、事件查询/抓拍图/CSV 导出、保留期清理），不依赖摄像头与模型权重；仓库不单设 `tests/e2e/` 目录。
   - `frontend/e2e/`：前端 Playwright E2E（真实 Chromium 浏览器 + Vite preview + `/api/**` mock），覆盖登录重定向、按需引入组件渲染与中文文案、人员停用、通行记录筛选/校验/导出失败等场景；不依赖后端进程与模型权重。
   - `@pytest.mark.models`：真实权重冒烟测试，**仅开发者本机运行**，CI 不跑；`models/manifest.json` 不存在时跳过。
 - **单元测试保持纯粹**：不依赖摄像头、真实模型权重、网络；时钟用 `FakeClock`，推理器/输入源/推理客户端用端口假实现（见 DESIGN 10.1）。
-- **测试夹具**：统一放在 `tests/fixtures/`，优先使用许可清晰、可自由再分发的样例人脸图，并在 `tests/fixtures/README.md` 注明来源与许可；样例视频由脚本从样例图合成。
+- **测试夹具**：公共 fixture 在 `tests/conftest.py` 与 `tests/integration/web_helpers.py`，样例图片由测试代码用 OpenCV 程序化生成（不提交二进制样例）；需真实图片的冒烟测试用 `@pytest.mark.models` 在仓库外或本机权重上运行。
 - **不提交真实人员照片**：任何真实同事、家人或从真实摄像头截取的画面、抓拍图、注册照都不得进入仓库与测试夹具。
 - 提交前至少运行：`uv run ruff check .`、`uv run lint-imports`、`uv run pytest -q`。
 

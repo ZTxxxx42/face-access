@@ -29,6 +29,7 @@
 - `README.md` 增加“评测与性能基准”入口与 `docs/EVALUATION.md` 文档索引；GPU 组配置与已知边界说明按实测行为修正；开发状态中 GPU 路径实测移出待真机验证项，补充本机 USB 摄像头端到端验证（CPU 路径），待真机验证项增加 GPU 端到端验证；已知边界补充 `0.45` 阈值在 USB 摄像头实测下的误拒风险。
 - `docs/MODEL_WEIGHTS.md` 6.5 节与第 7 章补充 GPU（RTX 4060）实测记录、CUDA 13 / cuDNN 9 运行库安装与 `PATH` 前置步骤，以及缺失 cuDNN 时的真实行为。
 - `CLAUDE.md` 补充离线评测命令与 Windows GPU 环境提示。
+- 校正文档与实现不一致之处并补充反向代理部署指引：`README.md`「部署与运维」新增第 5 节“反向代理与 HTTPS（可选）”（收紧监听地址、启用 `web.session.secure`、nginx 透传 `Host`/`X-Forwarded-For`/`X-Forwarded-Proto`、跨机反代须设置 `FORWARDED_ALLOW_IPS` 的代理头信任边界）；`CLAUDE.md`、`CONTRIBUTING.md`、`docs/DESIGN.md` 移除不存在的 `tests/e2e/` 与 `tests/fixtures/` 表述，改为实际测试结构（`tests/integration/test_web_*.py` Web API 链路、夹具位于 `tests/conftest.py` 与 `tests/integration/web_helpers.py`、样例图由 OpenCV 程序化生成）；`docs/DESIGN.md` 9.5 节如实说明 Argon2id 使用库默认参数、暂未实现旧哈希参数自动重算。
 
 ### Removed
 

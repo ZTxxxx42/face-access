@@ -59,7 +59,7 @@
 
 1. **可被照片、手机屏幕、视频回放欺骗**：无活体检测，任何能呈现清晰正脸图像的介质都可能通过**人脸识别**。
 2. **识别通过不等于物理开门**：第一版不输出开门信号；`AccessActuator` 仅预留接口。
-3. **管理员通道为局域网明文 HTTP**：默认不带 TLS，口令与会话 Cookie 在局域网内可被嗅探；生产局域网应置于可信网段或前置 TLS 反向代理（配置项 `web.session.secure` 支持 HTTPS 下启用 Secure Cookie）。
+3. **管理员通道为局域网明文 HTTP**：默认不带 TLS，口令与会话 Cookie 在局域网内可被嗅探；生产局域网应置于可信网段或前置 TLS 反向代理（配置项 `web.session.secure` 支持 HTTPS 下启用 Secure Cookie；部署步骤见 README「部署与运维」第 5 节“反向代理与 HTTPS”）。
 4. **无防尾随**：多人同框一律拒绝，但一个人开门后尾随进入无法感知（无物理门禁联动）。
 5. **单管理员单因素认证**：口令强度与保管责任由部署者承担；首次初始化强制改密。
 
@@ -267,9 +267,7 @@ face-access/                        # 仓库 https://github.com/ZTxxxx42/face-ac
 │   └── vite.config.ts              # 开发期 /api 代理到 Web 服务
 ├── tests/
 │   ├── unit/                       # 领域规则、ByteTrack、质量规则、保留期
-│   ├── integration/                # 假检测/假特征 + 样例视频跑流水线；数据库仓储
-│   ├── e2e/                        # 通过管理 API：登录→注册→模拟通行→查询→导出
-│   ├── fixtures/                   # 样例图、由样例图生成的样例视频、伪造检测器
+│   ├── integration/                # 仓储/迁移、假检测/假特征跑流水线、Web API 链路（test_web_*.py）
 │   └── conftest.py
 ├── deploy/
 │   ├── systemd/face-access-web.service
@@ -1330,9 +1328,9 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 
 | 面 | 措施 |
 | --- | --- |
-| 管理员口令 | Argon2id（`argon2-cffi`，使用库默认参数并通过 `PasswordHasher` 的 `check_needs_rehash` 支持未来调参）；最短 10 字符；首次初始化强制改密；登录失败计数与临时锁定；口令永不明文落盘或写日志 |
+| 管理员口令 | Argon2id（`argon2-cffi`，`PasswordHasher(type=Type.ID)` 库默认参数；暂未实现旧哈希参数自动重算，调参后需人工重置口令）；最短 10 字符；首次初始化强制改密；登录失败计数与临时锁定；口令永不明文落盘或写日志 |
 | 会话 | 随机 256-bit 令牌，仅存 SHA-256 摘要；Cookie `HttpOnly; SameSite=Lax; Path=/`，HTTPS 时 `Secure`；绝对过期 12 h + 空闲 2 h；登出/改密撤销；改密撤销其他会话 |
-| 传输 | 默认局域网 HTTP，属已声明边界（1.3）；提供 `web.session.secure` 与 README 反向代理 TLS 指引 |
+| 传输 | 默认局域网 HTTP，属已声明边界（1.3）；提供 `web.session.secure` 与 README「部署与运维」第 5 节反向代理 TLS 指引（含 `FORWARDED_ALLOW_IPS` 代理头信任边界） |
 | CSRF | `SameSite=Lax` + 变更请求同源校验（Origin/Referer）；不使用 GET 做变更 |
 | 点击劫持 | 响应头 `X-Frame-Options: DENY`、`Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'`（Element Plus 内联样式需要）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: same-origin` |
 | 上传校验 | 大小上限（10 MB，流式计数 + 请求体限制）、类型白名单（按内容魔数而非扩展名：JPEG/PNG/WebP）、解码像素上限（4000 万）、解码失败拒绝；统一重编码为 JPEG；文件名由服务端生成（UUID），不采用用户文件名；路径一律由 ID 拼接并规范化校验必须在 `media_dir` 内 |
@@ -1364,7 +1362,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 | --- | --- | --- | --- |
 | 单元测试 `tests/unit` | `domain` 全部规则、ByteTrack（卡尔曼/匹配/生命周期）、质量规则、保留期计算、`application` 用例（用假端口） | 无 | 快速（全量 < 5 s），每次提交运行 |
 | 集成测试 `tests/integration` | 真实 SQLAlchemy + 临时 SQLite 文件；仓储与迁移（`alembic upgrade head` 后表结构断言）；用**假检测器/假特征提取器** + 样例图片/由图片生成的样例视频跑完整流水线；Web API 与真实（临时）数据库 | 无摄像头、无模型权重 | 秒级~十几秒，每次提交运行 |
-| 端到端测试 `tests/e2e` | 通过 Web 管理 API：登录 → 改密 → 创建人员/权限 → 注册（上传，走假推理端口） → 注入模拟通行 → 查询事件 → 读取抓拍图 → 导出 CSV → 保留期清理后查询 | 假推理实现端口或进程内组装 | 每次提交运行 |
+| Web API 链路测试（`tests/integration/test_web_*.py`，无独立 `tests/e2e` 目录） | 分模块覆盖：登录/改密 → 创建人员/权限 → 注册（上传/抓拍，走假推理端口） → 流水线模拟通行落库 → 查询事件 → 读取抓拍图 → 导出 CSV → 保留期清理后查询 | 假推理实现端口或进程内组装 | 每次提交运行 |
 | 模型冒烟（可选标记 `@pytest.mark.models`） | 若 `models/manifest.json` 存在：校验 sha256、加载 ONNX、对样例图检测并断言人脸数、对同一人两张图断言相似度 > 陌生人；无权重则跳过 | 真实权重（不入库、CI 不跑） | 开发者本机 |
 
 **可测性设计（实现时必须遵守）**：
@@ -1373,7 +1371,7 @@ FACE_ACCESS__MODELS__PROVIDERS_PRIORITY=["CPUExecutionProvider"]
 2. **推理可替换**：`FaceDetector`、`FaceAligner`、`FaceEmbedder`、`LivenessChecker`、`Tracker` 都是 `application.ports` 中的 Protocol；集成测试给假实现（例如按测试用例返回预置框/预置特征向量的 `ScriptedDetector`、`HashEmbedder`——把图片内容映射成固定向量以构造"同人同向量"）。
 3. **输入源可替换**：`FrameSource` 端口 + `FileFrameSource`（样例视频），测试中可用"逐帧推送"的 `FakeFrameSource`；不依赖真实摄像头。
 4. **AABB 不依赖网络**：`InferenceClient` 是端口，集成测试用进程内假实现（`FakeInferenceClient` 直接调用 `extract` 逻辑）或 `httpx.MockTransport`；真实 HTTP 用 `httpx.ASGITransport` 测内部路由。
-5. **测试夹具（`tests/fixtures/`）**：少量许可清晰的样例人脸图（建议使用可自由再分发的合成/公开数据集样例，并在 `fixtures/README.md` 注明来源与许可；不要放真实同事照片）；样例视频由脚本从样例图合成（如 2 张图各停 2 秒），避免二进制大文件入库；图片体积控制在几十 KB。
+5. **测试夹具**：公共 fixture 放 `tests/conftest.py` 与 `tests/integration/web_helpers.py`；样例图片由测试代码用 OpenCV 程序化生成，不提交二进制样例图/视频；不要放真实同事照片。需要真实图片的模型冒烟测试归 `@pytest.mark.models`，权重与数据集均放仓库外。
 6. **TDD 推进**：先写领域测试（红）→ 实现至绿 → 重构；每个里程碑的验收条目对应至少一个自动化测试或明确的手工演示步骤。
 
 ### 10.2 关键测试用例清单（最小集合）
