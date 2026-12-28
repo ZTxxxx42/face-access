@@ -30,6 +30,7 @@
 - `README.md` 增加“评测与性能基准”入口与 `docs/EVALUATION.md` 文档索引；GPU 组配置与已知边界说明按实测行为修正；开发状态中 GPU 路径实测移出待真机验证项，补充本机 USB 摄像头端到端验证（CPU 路径），待真机验证项增加 GPU 端到端验证；已知边界补充 `0.45` 阈值在 USB 摄像头实测下的误拒风险。
 - `docs/MODEL_WEIGHTS.md` 6.5 节与第 7 章补充 GPU（RTX 4060）实测记录、CUDA 13 / cuDNN 9 运行库安装与 `PATH` 前置步骤，以及缺失 cuDNN 时的真实行为。
 - `CLAUDE.md` 补充离线评测命令与 Windows GPU 环境提示。
+- `CLAUDE.md` 补充许可与阈值占位说明、`--extra hungarian` 可选依赖、前端单个测试命令、`file` 帧源循环重置跟踪说明，并同步 CUDA 运行库目录已持久化到用户 `PATH` 及 Windows 排除端口段导致 `8000` 绑定失败时的临时换端口提示。
 - 文档同步 SCRFD + GPU 端到端实测结果与 CUDA 运行库 `PATH` 持久化说明：`docs/EVALUATION.md` 新增 5.5 节（环境、端口保留说明、providers 核对、USB 路径、multipart 上传注册成功与 422 `no_face`、file 源 8 场景原因码表、耗时与局限），同步 1.1 节、5.4 节末尾、6.3 节未验证项与第 7 章结论/待办；`README.md` 顶部说明、已知边界、开发状态与 GPU 组配置；`docs/MODEL_WEIGHTS.md` 6.5 节端到端状态、7.1 节 `PATH` 步骤与 7.2 节 Linux 待验证说明；`docs/DEMO_GUIDE.md` 4.2 节与 6.2 节引用；`docs/adr/0007-scrfd-arcface-detection.md` 的验证状态说明。
 - 校正文档与实现不一致之处并补充反向代理部署指引：`README.md`「部署与运维」新增第 5 节“反向代理与 HTTPS（可选）”（收紧监听地址、启用 `web.session.secure`、nginx 透传 `Host`/`X-Forwarded-For`/`X-Forwarded-Proto`、跨机反代须设置 `FORWARDED_ALLOW_IPS` 的代理头信任边界）；`CLAUDE.md`、`CONTRIBUTING.md`、`docs/DESIGN.md` 移除不存在的 `tests/e2e/` 与 `tests/fixtures/` 表述，改为实际测试结构（`tests/integration/test_web_*.py` Web API 链路、夹具位于 `tests/conftest.py` 与 `tests/integration/web_helpers.py`、样例图由 OpenCV 程序化生成）；`docs/DESIGN.md` 9.5 节如实说明 Argon2id 使用库默认参数、暂未实现旧哈希参数自动重算。
 
