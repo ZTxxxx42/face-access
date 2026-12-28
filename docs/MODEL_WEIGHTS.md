@@ -582,7 +582,7 @@ uv run python -m face_access.inference
 - **LFW 1:1（6,000 对）**：关闭质量门控（`off`）可评估 5,963 对，阈值 0.45 下准确率 0.9368、TAR 0.8735、FAR 0、FRR 0.1265、EER 0.0426（阈值 0.119），10 折交叉验证合并准确率 0.9742；开启运行时质量门控（`runtime`）可评估 3,501 对，准确率 0.9574、TAR 0.9155、FAR 0、FRR 0.0845、EER 0.0058（阈值 0.191），10 折交叉验证合并准确率 0.9951。失败图片理由与阈值扫描见 EVALUATION 5.2 节。
 - **开放集 1:N（423 注册身份 / 5,326 未注册身份）**：`runtime` 口径（开启质量门控）Rank-1 均为 0.9989（每身份注册 1 张 / 3 张），阈值 0.45 下 FAR 0、误识别率 0.0006 / 0.0008；`pure` 口径（跳过质量门控）Rank-1 为 0.9637 / 0.9537，阈值 0.45 下 FAR 0.0020 / 0.0070、误识别率 0.0051 / 0.0295，且推荐阈值无安全解（存在高分冒充）。
 - **真实权重与探针**：SCRFD 运行时加载、对齐与 ArcFace 512 维嵌入流程通过（本地真实权重冒烟）；640×480 暗光 + 低头 + 眼镜探针帧最高检测分 0.3454（默认 `conf_threshold=0.5` 下 0 检出），属质量门控预期行为，不建议下调默认阈值。
-- **本次未重跑**：旧的 mp4 文件源双进程端到端联调、USB 摄像头端到端功能验证（[docs/EVALUATION.md](EVALUATION.md) 5.4 节）与推理服务运行期 `/internal/health` 耗时观测均为旧 YOLO 历史记录；SCRFD 下的端到端链路、Linux 目标机与真机 RTSP/IPC 摄像头仍待验证（见 EVALUATION 6.3 节与 issue #13）。
+- **端到端验证**：旧 YOLO 检测期的 mp4 文件源双进程联调、USB 摄像头端到端功能验证（[docs/EVALUATION.md](EVALUATION.md) 5.4 节）与推理服务运行期 `/internal/health` 耗时观测均为历史记录、本次未重跑；SCRFD + ArcFace + `CUDAExecutionProvider` 的端到端功能验证已于 2026-12-28 完成（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册与除 `liveness_failed` 外全部原因码，见 EVALUATION 5.5 节）；Linux 目标机与真机 RTSP/IPC 摄像头仍待验证（见 EVALUATION 6.3 节与 issue #13）。
 
 #### 历史实测结果（旧 YOLO 检测期，本次未重跑）
 
@@ -616,7 +616,7 @@ uv run python -m face_access.inference
 
 ## 7. 可选 GPU（NVIDIA RTX 4060）与执行器回退
 
-> 实测状态（2026-12-28，SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx`）：CPU 与 GPU 离线 benchmark 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计均值 16.72 ms/张、p95 21.71 ms（59.80 帧/秒），CPU 组 62.57 ms/张、p95 82.36 ms（15.98 帧/秒），合计约 3.7 倍加速（见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。GPU 下的完整 Web + 推理 + 摄像头端到端链路尚未验证（见 6.5 节“本次未重跑”）。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
+> 实测状态（2026-12-28，SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx`）：CPU 与 GPU 离线 benchmark 路径均已实测。GPU 路径在本机 Windows 11 + NVIDIA GeForce RTX 4060 Laptop GPU（8 GB）上使用 `onnxruntime-gpu` 1.32.0（CUDA 13.0 / cuDNN 9 构建）与 CUDA 13 / cuDNN 9 运行库；`benchmark` 实测实际 providers 含 `CUDAExecutionProvider`、`dropped_providers=[]`、`fell_back_to_cpu=false`，检测+对齐+嵌入合计均值 16.72 ms/张、p95 21.71 ms（59.80 帧/秒），CPU 组 62.57 ms/张、p95 82.36 ms（15.98 帧/秒），合计约 3.7 倍加速（见 [docs/EVALUATION.md](EVALUATION.md) 第 5.1 节）。GPU 下的完整 Web + 推理 + 摄像头端到端功能链路已于 2026-12-28 在本机完成验证（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册与除 `liveness_failed` 外全部原因码，见 EVALUATION 5.5 节）；Linux GPU 主机仍属待验证项。Windows 实测步骤见 7.1.1 节。以下为安装步骤与代码既定行为说明；启用 GPU 后请以推理服务启动日志 `model_loaded` 中的 `providers` 字段确认是否真正使用 `CUDAExecutionProvider`。
 
 ### 7.1 安装互斥的 ONNX Runtime extra
 
@@ -653,7 +653,7 @@ uv sync --extra gpu
    ```
 
    本机实际装入：`nvidia-cuda-runtime==13.5.76`、`nvidia-cuda-nvrtc==13.5.79`、`nvidia-cublas==13.11.0.59`、`nvidia-cufft==12.5.0.65`、`nvidia-curand==10.4.5.76`、`nvidia-cudnn-cu13==9.29.0.40`（另带入 `nvidia-nvjitlink==13.5.79`）；汇总目录共 20 个 DLL，仓库外占用约 2.6 GB（`cuda13-stage` 仅作溯源保留，确认可用后可删除）。
-3. 每次运行前把该目录前置到 `PATH`（本机未写持久 PATH；系统原有 CUDA Toolkit 安装残缺且不被依赖）：
+3. 把该目录前置到 `PATH`（本机已将该目录追加到用户环境变量 `PATH`，新开终端即生效；以下为临时前置写法，系统原有 CUDA Toolkit 安装残缺且不被依赖）：
 
    ```powershell
    # PowerShell
@@ -691,7 +691,7 @@ uv sync --extra gpu
 > - `tests/unit/inference/test_models_smoke.py` 固定使用 `["CPUExecutionProvider"]`，即使安装了 GPU 版，冒烟测试也只验证 CPU 路径。要确认 GPU 是否正确启用，请查看推理服务启动日志中 `model_loaded` 的 `providers` 字段，或使用 `verify_manifest(..., verify_runtime=True, providers_priority=[...])` 按配置校验（`scripts/verify_models.py --runtime` 即走该路径）。
 > - **缺 cuDNN 等运行库时的真实行为（2026-12-26 实测）**：`onnxruntime-gpu` 1.32.0 在会话创建阶段不加载 cuDNN，CUDA EP 会话会“创建成功”；首次推理才报 `RequireCudnnHandle ... LoadLibrary failed for cudnn64_9.dll with error 2`。模型加载器 `load_vision_models` 的零输入试跑（`_zero_run_check`）会把它转为 `ModelLoadError`，推理服务启动失败并退出，**不会静默回退 CPU**。这与第 3、4 步描述的“EP 不可用或会话创建失败时回退 CPU”是两回事；因此启用 GPU 时务必确认 `PATH`（Linux 为库搜索路径）已包含运行库目录。
 > - **无害的 stderr 提示**：ORT 1.32 创建 CUDA 会话时会向 stderr 打印 `No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0`（新插件 EP API 探测），随后仍使用经典 CUDA EP；只要 `model_loaded` 的 `providers` 含 `CUDAExecutionProvider` 即可忽略。
-> - **Linux 目标机**：把 CUDA/cuDNN 共享库目录加入推理服务进程的库搜索路径（如 systemd 的 `Environment=LD_LIBRARY_PATH=...` 或 `ldconfig` 注册），并确认版本与 `onnxruntime-gpu` 要求匹配。本仓库目前只在 Windows 开发机上实测过 GPU 路径，Linux GPU 主机仍属待验证项。
+> - **Linux 目标机**：把 CUDA/cuDNN 共享库目录加入推理服务进程的库搜索路径（如 systemd 的 `Environment=LD_LIBRARY_PATH=...` 或 `ldconfig` 注册），并确认版本与 `onnxruntime-gpu` 要求匹配。本仓库目前只在 Windows 开发机上实测过 GPU 路径（含 SCRFD + ArcFace + `CUDAExecutionProvider` 的端到端功能验证，见 `docs/EVALUATION.md` 5.5 节），Linux GPU 主机仍属待验证项。
 
 ---
 

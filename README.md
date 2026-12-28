@@ -2,7 +2,7 @@
 
 > **用途声明**：本项目仅用于个人学习与工程实践（非商业用途）。仓库代码采用 MIT 许可；所使用的人脸检测 / 识别模型权重（InsightFace `buffalo_sc.zip` 中的 SCRFD `det_500m.onnx` 与 ArcFace `w600k_mbf.onnx`）**不随仓库分发**，官方可能标注仅限非商业研究，商用前请自行核实其许可，详见 [ADR-0006](docs/adr/0006-model-weights-license.md)。
 
-> **检测模型演进**：检测模型已由 YOLO（`yolov8n-face`）切换为 InsightFace SCRFD（`det_500m.onnx`），与 ArcFace `w600k_mbf.onnx` 为官方配对组合；模型清单同步升至 schema v2。切换后已用 SCRFD + ArcFace 重新完成离线评测（2026-12-28，结果见 [docs/EVALUATION.md](docs/EVALUATION.md)）。历史版本（v1.0.0 及之前）的记录、以及本机 USB 摄像头端到端功能验证为旧 YOLO 检测期历史数据，详见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/EVALUATION.md](docs/EVALUATION.md) 5.4 节。
+> **检测模型演进**：检测模型已由 YOLO（`yolov8n-face`）切换为 InsightFace SCRFD（`det_500m.onnx`），与 ArcFace `w600k_mbf.onnx` 为官方配对组合；模型清单同步升至 schema v2。切换后已用 SCRFD + ArcFace 重新完成离线评测（2026-12-28，结果见 [docs/EVALUATION.md](docs/EVALUATION.md)），并完成本机 SCRFD + ArcFace + `CUDAExecutionProvider` 的端到端功能验证（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册与全部可触发原因码，见该文档 5.5 节）。历史版本（v1.0.0 及之前）的记录、以及本机 USB 摄像头端到端功能验证（CPU 路径）为旧 YOLO 检测期历史数据，详见 [CHANGELOG.md](CHANGELOG.md) 与 [docs/EVALUATION.md](docs/EVALUATION.md) 5.4 节。
 
 > **仓库更名**：GitHub 仓库已由 `ZTxxxx42/yolo-face-access` 更名为 `ZTxxxx42/face-access`（项目名 `face-access`）；本文档及历史记录中的 issue 链接均指向新仓库地址 `https://github.com/ZTxxxx42/face-access`。
 
@@ -36,7 +36,7 @@
 - 不直接驱动电锁/韦根等开门硬件（已预留 `AccessActuator` 接口）。
 - 仅适用于受信任局域网，默认 HTTP，不面向公网暴露。
 - 社区权重在自有数据上的准确率有限，默认阈值 `0.45` 仍为经验占位值；上线前需在真实门禁样本上重新校准（评测工具与已测得结果见 [docs/EVALUATION.md](docs/EVALUATION.md)）。SCRFD + ArcFace 离线评测（2026-12-28）摘要：LFW 1:1 开启质量门控时准确率 0.9574、EER 0.0058（10 折交叉验证 pooled 0.9951）；开放集 1:N 开启质量门控时 Rank-1 为 0.9989（每身份注册 1 张 / 3 张均同），跳过质量门控的 pure 口径为 0.9637 / 0.9537（低质量查询会显著抬高误识别率，见 5.3 节）。质量门控会拒绝约两成开放集低质量查询（覆盖 77.24%），这是准确率与覆盖率之间的有意取舍。
-- 本机 USB 摄像头端到端实测中同一人的相似度在 0.4094~0.9529 间波动，0.4094 低于 `0.45` 被判为陌生人，存在误拒风险（该端到端实测为**旧 YOLO 检测期历史数据，本次未重跑**，见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5.4 节）；SCRFD 下暗光 + 低头 + 眼镜等低质量样本的检测置信度可低至 0.3454（低于 `conf_threshold=0.5`），属质量门控预期行为（见 5.4 节末尾探针说明）。
+- 本机 USB 摄像头端到端实测中同一人的相似度在 0.4094~0.9529 间波动，0.4094 低于 `0.45` 被判为陌生人，存在误拒风险（该端到端实测为**旧 YOLO 检测期历史数据，本次未重跑**，见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5.4 节）；SCRFD + ArcFace + CUDA 受控端到端验证（2026-12-28，USB 摄像头 + file 源合成视频/LFW 同图，见 5.5 节）中同图相似度为 0.9525~0.9766、陌生人为 0.159~0.1741，仅说明链路与阈值判定工作正常，不替代域内样本校准。SCRFD 下暗光 + 低头 + 眼镜等低质量样本的检测置信度可低至 0.3454（低于 `conf_threshold=0.5`），属质量门控预期行为（见 5.4 节末尾探针说明）。
 
 ## 开发状态
 
@@ -50,8 +50,8 @@
 - [x] M4 推理服务进程
 - [x] M5 Web 管理服务
 - [x] M6 前端 SPA
-- [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、离线评测脚本、真实权重 CPU/GPU 路径冒烟与双进程 E2E、SCRFD + ArcFace 的 CPU/GPU 性能基准与 LFW 1:1 / 开放集 1:N 离线评测（2026-12-28 重测）、本机 USB 摄像头端到端验证（CPU 路径，旧 YOLO 检测期历史记录，未重跑））
-  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、GPU 下端到端验证、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证（含 GPU 场景）。
+- [x] M7 联调与生产化（软件部分：CI、Docker 中 systemd unit 静态校验、部署与运维文档、模型离线校验脚本、离线评测脚本、真实权重 CPU/GPU 路径冒烟与双进程 E2E、SCRFD + ArcFace 的 CPU/GPU 性能基准与 LFW 1:1 / 开放集 1:N 离线评测（2026-12-28 重测）、本机 SCRFD + ArcFace + CUDA 端到端功能验证（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册与全部可触发原因码，2026-12-28）、本机 USB 摄像头端到端验证（CPU 路径，旧 YOLO 检测期历史记录，未重跑））
+  - 待真机验证项（由 [issue #13](https://github.com/ZTxxxx42/face-access/issues/13) 跟踪）：真实 RTSP/IPC 摄像头联调、真实门禁样本阈值校准、真实 Linux 目标机 systemd 启动验证（含 GPU 场景）。
 
 前端依赖安装、开发、构建、单元测试与 Playwright E2E 的运行命令见 [CONTRIBUTING.md](CONTRIBUTING.md) 第 3 节。
 
@@ -226,7 +226,7 @@ sudo journalctl -u face-access-web -u face-access-inference -n 100 --no-pager
   - 安装 GPU 版运行时：`sudo rm -rf /opt/face-access/.venv && cd /opt/face-access && sudo uv sync --extra gpu`（与 `--extra cpu` 互斥，不可混装）；需本机具备与 `onnxruntime-gpu` 版本匹配的 NVIDIA 驱动与 CUDA/cuDNN 运行库，并让推理服务进程的库搜索路径包含运行库目录（如 systemd `Environment=LD_LIBRARY_PATH=...`）。**缺失 cuDNN 等运行库时不会回退 CPU**：CUDA EP 会话创建成功但首次推理失败，推理服务以 `ModelLoadError` 启动失败；仅在配置的 EP 均不可用或会话创建阶段失败时才回退 CPU（详见 [docs/MODEL_WEIGHTS.md](docs/MODEL_WEIGHTS.md) 第 7 章，Windows 开发机实测步骤见 7.1.1 节）。
   - 在 `/etc/face-access/config.yaml` 或环境变量中将 `models.providers_priority` 设为 `["CUDAExecutionProvider","CPUExecutionProvider"]`。
   - 在 `/etc/systemd/system/face-access-inference.service` 中将 `SupplementaryGroups=video` 改为 `SupplementaryGroups=video render`（组名按发行版与 `ls -l /dev/video* /dev/nvidia*` 的属组调整；缺少 `render` 组可省略或按发行版创建）；确认 `/dev/nvidia*`、`/dev/nvidiactl`、`/dev/nvidia-uvm` 对 `faceaccess` 可读写（必要时用 udev 规则调整属组）。不要添加 `PrivateDevices=yes`，否则会隐藏摄像头与 GPU 设备节点。修改后执行 `sudo systemctl daemon-reload && sudo systemctl restart face-access-inference.service`。
-  - 验证实际执行器：`sudo journalctl -u face-access-inference -g model_loaded`，或查看 `curl -sS http://127.0.0.1:8100/internal/health` 的 `models.*.providers`；若配置的 EP 均不可用或会话创建失败会记录 `model_provider_fallback` 告警并回退 CPU，若 CUDA 会话创建成功但运行库缺失则启动失败（见上一条）。开发机（Windows 11 + RTX 4060 Laptop，`CUDAExecutionProvider` 实测生效未回退）上的 SCRFD + ArcFace benchmark 合计约 16.72 ms/张、59.8 fps（CPU 约 62.57 ms/张、15.98 fps，加速约 3.7 倍），离线评测见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5 章；Linux GPU 主机与 GPU 端到端视频链路仍属待验证项。
+  - 验证实际执行器：`sudo journalctl -u face-access-inference -g model_loaded`，或查看 `curl -sS http://127.0.0.1:8100/internal/health` 的 `models.*.providers`；若配置的 EP 均不可用或会话创建失败会记录 `model_provider_fallback` 告警并回退 CPU，若 CUDA 会话创建成功但运行库缺失则启动失败（见上一条）。开发机（Windows 11 + RTX 4060 Laptop，`CUDAExecutionProvider` 实测生效未回退）上的 SCRFD + ArcFace benchmark 合计约 16.72 ms/张、59.8 fps（CPU 约 62.57 ms/张、15.98 fps，加速约 3.7 倍），离线评测见 [docs/EVALUATION.md](docs/EVALUATION.md) 第 5 章；同一开发机已完成 SCRFD + GPU 端到端功能验证（USB 摄像头 + file 源合成视频，见 5.5 节），Linux GPU 主机上的端到端链路仍属待验证项。
 - **Jetson Orin（CUDA / TensorRT EP）**：同样使用 `SupplementaryGroups=video render`；需选择与 JetPack/L4T 版本匹配的 `onnxruntime-gpu` 构建（PyPI 默认轮子可能不适用于 aarch64 Jetson，必要时将 NVIDIA 提供的对应 wheel 安装进 `.venv`）。`nvpmodel`、`jetson_clocks` 属系统层配置，本 unit 不涉及。
 - **RK3588 / 无 GPU 的 x86**：保持 `uv sync --extra cpu` 与 unit 默认配置（`SupplementaryGroups=video`、`providers_priority` 仅 CPU）。
 

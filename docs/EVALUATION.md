@@ -11,7 +11,7 @@
 > - LFW 1:1（6,000 对，配置阈值 0.45）：标准口径（不做质量门控）准确率 0.9368、EER 0.0426；启用运行时质量门控后准确率 0.9574、EER 0.0058，但可评估配对从 5,963 降至 3,501。
 > - 开放集 1:N（LFW 切分，423 个注册身份）：运行时质量门控口径下 Rank-1 为 0.9989（每身份 1 张注册）/ 0.9989（3 张注册），阈值 0.45 时 FAR 均为 0、误识别率 0.0006 / 0.0008；跳过质量门控时出现高达 0.9554 / 0.9680 的冒充分数与 0.0020 / 0.0070 的 FAR、0.0051 / 0.0295 的误识别率，无法选出安全阈值，说明质量门控对开放集识别是必要的。
 > - 默认阈值 `0.45` **仍是占位值**：本数据切分下运行时口径的推荐阈值分别为约 0.365（reg1）与 0.482（reg3），随注册照数量与质量变化明显；部署前必须用自家摄像头/门禁场景样本按 5.10 流程重新校准。
-> - 第 5.4 节的 USB 摄像头端到端记录为**旧 YOLO 检测模型历史记录（2026-12-26），本次未重跑**，其中相似度数值不代表当前 SCRFD 版本。
+> - 第 5.4 节的 USB 摄像头端到端记录为**旧 YOLO 检测模型历史记录（2026-12-26），本次未重跑**，其中相似度数值不代表当前 SCRFD 版本；SCRFD + ArcFace + `CUDAExecutionProvider` 的端到端功能验证（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册成功与全部可触发原因码）见第 5.5 节（2026-12-28，本地 2026-12-29 凌晨）。
 
 ---
 
@@ -26,7 +26,7 @@
 | GPU | NVIDIA GeForce RTX 4060 Laptop GPU，8,188 MiB；驱动 621.47（NVIDIA-SMI CUDA UMD 13.5） |
 | Python | 3.14.11（`.venv`，uv 0.14.0；CI 为 Python 3.12） |
 | ONNX Runtime | `onnxruntime-gpu` 1.32.0（唯一 ORT 包；ORT 构建 CUDA 13.0.88 / cuDNN 9；可用 provider：`TensorrtExecutionProvider`、`CUDAExecutionProvider`、`CPUExecutionProvider`） |
-| CUDA / cuDNN 运行库 | PyPI wheel 装在仓库与 `.venv` 外：`C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin`（`<用户名>` 为 Windows 用户名占位；20 个 DLL，`nvidia-cuda-runtime 13.5.76`、`nvidia-cublas 13.11.0.59`、`nvidia-cudnn-cu13 9.29.0.40` 等）；运行时仅需把该目录前置到 `PATH`，不改系统目录、不写持久 PATH（细节见 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 第 7 章）。系统 CUDA Toolkit 安装残缺（缺 cuDNN 9），本次 GPU 运行不依赖它 |
+| CUDA / cuDNN 运行库 | PyPI wheel 装在仓库与 `.venv` 外：`C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin`（`<用户名>` 为 Windows 用户名占位；20 个 DLL，`nvidia-cuda-runtime 13.5.76`、`nvidia-cublas 13.11.0.59`、`nvidia-cudnn-cu13 9.29.0.40` 等）；运行时仅需把该目录前置到 `PATH`，不改系统目录（该目录已追加到本机用户环境变量 `PATH`，新开终端生效；细节见 [docs/MODEL_WEIGHTS.md](MODEL_WEIGHTS.md) 第 7 章）。系统 CUDA Toolkit 安装残缺（缺 cuDNN 9），本次 GPU 运行不依赖它 |
 | OpenCV | 5.1.0 |
 | 实际生效的 ExecutionProvider | benchmark CPU 组：`["CPUExecutionProvider"]`；GPU 组：detector 与 embedder 均为 `["CUDAExecutionProvider", "CPUExecutionProvider"]`，`dropped_providers=[]`、`fell_back_to_cpu=false`（即未回退 CPU） |
 
@@ -217,7 +217,7 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 
 ## 5. 实测结果
 
-> 以下 5.1–5.3 节为 2026-12-28 使用 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx` 的实测结果；5.4 节为旧 YOLO 检测历史记录（本次未重跑）。
+> 以下 5.1–5.3 节为 2026-12-28 使用 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx` 的实测结果；5.4 节为旧 YOLO 检测历史记录（本次未重跑）；5.5 节为 2026-12-28 SCRFD + ArcFace + `CUDAExecutionProvider` 端到端功能验证。
 
 ### 5.1 性能基准（`benchmark`，100 张 LFW 图片）
 
@@ -336,7 +336,7 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 
 ### 5.4 本机端到端功能验证（USB 摄像头，CPU 路径）
 
-> **历史记录声明**：本节为 **2026-12-26 旧 YOLO 检测模型（`yolov8n-face.onnx`）时期的历史端到端记录，本次（2026-12-28）SCRFD 重测未重新运行 USB 端到端链路**；保留原文仅作功能链路与排错参考，其中相似度数值（0.4094~0.9529）与检测耗时均不代表当前 SCRFD 版本。当前版本的离线评测见 5.1–5.3 节；SCRFD 端到端及 GPU 端到端仍属未验证项（见 6.3 节）。
+> **历史记录声明**：本节为 **2026-12-26 旧 YOLO 检测模型（`yolov8n-face.onnx`）时期的历史端到端记录，本次（2026-12-28）SCRFD 重测未重新运行本节的 USB 端到端链路**；保留原文仅作功能链路与排错参考，其中相似度数值（0.4094~0.9529）与检测耗时均不代表当前 SCRFD 版本。当前版本的离线评测见 5.1–5.3 节；SCRFD + GPU 端到端功能验证见 5.5 节（2026-12-28，USB 摄像头 + file 源合成视频）。
 
 本节记录 Web 管理服务 + 推理服务双进程 + 本机内置 USB 摄像头的主链路功能验证（编排脚本与原始记录位于被 gitignore 的 `.handoff/`，不入库）；它是功能链路验证，不是识别率评测。
 
@@ -369,7 +369,44 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 
 **本次 SCRFD 单帧探针（非端到端评测）**：对旧端到端测试帧（640×480、暗光、低头、戴眼镜的低质量人像）做单帧检测探针，SCRFD 最高检测分仅 0.3454，低于默认 `conf_threshold=0.5` 时 0 检出。该结果属暗光低质量样本被检测置信度/质量门控拒绝的预期行为，不视为检测召回缺陷，也不建议为此下调默认 `conf_threshold=0.5` 或质量阈值；实际部署仍应保证采集分辨率与人脸像素（如 1280×720、人脸 ≥ 80 px）及充足光照。
 
-本次未验证项（SCRFD / GPU 端到端、Web multipart 上传图片成功注册的真实链路、`person_disabled` 之外的权限原因码）见 6.3 节。
+本节未验证项（SCRFD / GPU 端到端、Web multipart 上传图片成功注册的真实链路、`person_disabled` 之外的权限原因码）已在 5.5 节补充实测；仍保留的未验证项（真实 Linux 目标机、真机 RTSP/IPC、域内样本阈值校准等）见 6.3 节。
+
+### 5.5 本机 GPU 端到端功能验证（SCRFD + ArcFace + CUDA，2026-12-28）
+
+本节补充 5.4 节之后的 SCRFD + GPU 端到端功能链路验证：真实 Web + 推理双进程、真实模型权重、`CUDAExecutionProvider`、SQLite、媒体落盘（编排脚本、临时配置、临时数据库与抓拍图位于被 gitignore 的 `.handoff/e2e-live/`，跑完已删除，不入库）；它验证业务链路与实际执行器，不是识别率评测。
+
+- 时间与环境：本地 2026-12-29 06:49–06:53（Asia/Shanghai；日志 UTC 2026-12-28 22:49–22:53）；Windows 11 Pro 10.0.26300 + Python 3.14.11 + `onnxruntime-gpu` 1.32.0 + RTX 4060 Laptop 8 GB；CUDA 13 / cuDNN 9 运行库目录 `C:\Users\<用户名>\AppData\Local\face-access\cuda13\bin` 前置到 `PATH`（并已持久化到本机用户环境变量 `PATH`，新开终端生效）。
+- 监听端口：Web 管理服务 `127.0.0.1:18000`、推理服务 `127.0.0.1:18100`（临时验证端口）。Windows 本机 `netsh interface ipv4 show excludedportrange protocol=tcp` 的保留段 `7969–8068` 包含默认 8000，绑定 8000 会报 `winerror 10013`；属本机端口保留配置而非产品缺陷，部署时按需调整 `web.port` 或排除端口段。
+- 配置：`similarity_threshold=0.45`、`ambiguity_margin=0.0`（仅歧义场景临时设为 0.05）、`detect_fps=5`、`recognition.interval_ms=500`、`dedup.cooldown_seconds=5`、质量阈值同 1.2 节、`liveness.enabled=false`（noop）、`actuator.type=noop`。
+- 模型与执行器：推理日志 `model_loaded` 记录 `scrfd-500m-640` 与 `arcface-w600k-mbf-512` 均为 `providers=["CUDAExecutionProvider", "CPUExecutionProvider"]`、`dropped_providers=[]`，`model_warmup_finished repeats=3`；`/internal/health.models` 中两个模型的 `providers` 同为上述列表；独立探针核对 `session.get_providers()` 第一项为 `CUDAExecutionProvider`；250×250 人脸检测（GPU）均值 11.71 ms、p50 11.93 ms、min 8.85 ms。
+- 双进程与鉴权：Web 首次启动完成 Alembic 迁移（`0001_initial` → `0002_core_schema`）与管理员初始化；`GET /api/healthz` 返回 `{"status":"ok"}`；`POST /api/auth/login` 首次返回 `must_change_password=true` → `POST /api/auth/password` 204 → 再次登录 `must_change_password=false` → `GET /api/auth/me` 200；`GET /api/system/status` 显示 `inference.reachable=true`、`status=ok`。
+
+#### A. USB 摄像头路径（真实摄像头）
+
+- 摄像头 `icspring camera`（`source_type: usb`、`usb.index: 0`，1280×720，`fps: 15`）：`/internal/health.camera` 约 15 s 由 `connecting` 进入 `streaming`，`fps_est≈15.3~15.4`、`stall_seconds≈0.06~0.18`、`reconnects_total=0`；稳定后整帧 1280×720 的 `pipeline.avg_detect_ms≈58.6~61.7`（含整帧预处理与缩放）、`avg_embed_ms≈1.3`。
+- 实时画面自动抓拍到一张人脸并落库：`decision=denied`、`decision_reason=stranger`、`similarity=null`、`face_count=1`、`snapshot_status=stored`、`events_emitted_total=1`。
+- multipart 上传注册成功路径：创建人员 `E2E-GPU-001`（201，`gallery_reloaded=true`）后上传 LFW `George_W_Bush_0001.jpg`（JPEG，字段名 `file`）返回 **201**：`similarity_to_self=1.0`、`metrics={det_score: 0.8035, blur_score: 77.55, face_size_px: 89.0, face_ratio: 0.3548}`、`embedder_version="arcface-w600k-mbf-512:9cc6e4a75f0e"`、`source="upload"`、`gallery_reloaded=true`；人员详情 `template_count=1`、`usable_template_count=1`；`GET /api/persons/{id}/faces` 与模板图 URL 正常。
+- 抓拍注册与质量拒绝 API：`POST /api/persons/E2E-GPU-002/faces/capture` 在镜头前无人时返回 **422** `no_face`（`未检测到人脸`，含 `thresholds` 摘要），说明抓拍注册链路已打到真实推理并返回质量拒绝码。
+- `GET /api/events` 可查到上述 stranger 事件（`person_id=null`、`is_stranger=true`、`decision_reason=stranger`、`snapshot_status=stored`）。
+
+#### B. file 源合成视频路径（受控覆盖全部可触发原因码）
+
+为在无人工配合的情况下可重复覆盖权限与决策分支，用 Python/OpenCV 生成 8 段 1280×720 / 15 fps / 4 s 循环视频：将 LFW 单张 250×250 原图居中粘贴于 1280×720 灰底（或双图左右粘贴），按 file 帧源实时节奏出帧。先用真实模型离线探针核对每段视频解码后检测/质量门控均通过（单人帧检测分 0.847~0.892、清晰度 83.6~293.4；双人帧检出 2 张脸，清晰度 291.0 / 204.7）。通过真实 Web API 创建人员并用 multipart 上传注册（其余 6 次上传均 **201**、`similarity_to_self=1.0`、`gallery_reloaded=true`，`det_score` 0.7855~0.8547、`blur_score` 143.5~300.4、`face_size_px` 88~100；`gallery_state.version` 由 4 递增到 16，模板数 1→7）；随后每个场景单独重启推理进程并等待 `/api/events` 出现预期事件：
+
+| 场景 | 配置 / 输入 | 事件结果（`/api/events` 真实落库） | 推理耗时（`/internal/health.pipeline`） |
+| --- | --- | --- | --- |
+| `allowed` | 有效人员 `E2E-GPU-001`（Bush 模板）+ `bush.mp4` | `decision=allowed`、`decision_reason=allowed`、`person_no=E2E-GPU-001`、`similarity=0.9766`、`face_count=1`、`snapshot_status=stored` | avg_detect 16.40 ms / avg_embed 1.40 ms / avg_frame 23.54 ms |
+| `person_disabled` | 停用 `E2E-GPU-001` 后同一视频 | `decision=denied`、`decision_reason=person_disabled`、`person_no=E2E-GPU-001`、`is_stranger=false`、`similarity=0.9766`、`snapshot_status=stored` | 17.98 / 1.25 / 25.67 ms |
+| `permission_not_yet_valid` | `E2E-GPU-011`，`valid_from=2026-12-31` + `blair.mp4` | `denied/permission_not_yet_valid`、`person_no=E2E-GPU-011`、`similarity=0.9525`、`snapshot_status=stored` | 15.57 / 1.35 / 23.24 ms |
+| `permission_expired` | `E2E-GPU-012`，`valid_from=2026-01-01`、`valid_until=2026-12-28` + `powell.mp4` | `denied/permission_expired`、`person_no=E2E-GPU-012`、`similarity=0.9671`、`snapshot_status=stored` | 16.26 / 1.34 / 22.95 ms |
+| `out_of_schedule` | `E2E-GPU-013`，时段规则每天 `00:00–00:01`（运行于本地约 06:52）+ `sharon.mp4` | `denied/out_of_schedule`、`person_no=E2E-GPU-013`、`similarity=0.9636`、`snapshot_status=stored` | 18.04 / 1.90 / 27.40 ms |
+| `multiple_faces` | 已注册 `E2E-GPU-014`（Rumsfeld 模板）+ 未注册 Jacques_Chirac 双脸帧 | 2 条事件，均 `decision=denied`、`decision_reason=multiple_faces`、`face_count=2`、`snapshot_status=stored`：一条 `person_no=E2E-GPU-014`，另一条 `person_id=null`、`is_stranger=true`（`similarity=0.1590`） | 17.21 / 3.18 / 27.66 ms（`events_emitted_total=2`） |
+| `stranger` | 未注册 `chirac.mp4` | `denied/stranger`、`person_id=null`、`is_stranger=true`、`similarity=0.1741`、`face_count=1`、`snapshot_status=stored` | 17.64 / 1.25 / 24.02 ms |
+| `ambiguous_match` | `Gerhard_Schroeder` 同一张图分别注册到 `E2E-GPU-015` 与 `E2E-GPU-002`，临时 `recognition.ambiguity_margin=0.05` + `schroeder.mp4` | `denied/ambiguous_match`、`person_id=null`、`is_stranger=true`、`similarity=0.9725`、`face_count=1`、`snapshot_status=stored` | 18.17 / 1.84 / 27.46 ms |
+
+- 结果：除第一版明确不实现的活体检测（`liveness.enabled=false`，`liveness_failed` 不可触发，见 ADR-0003）外，`ReasonCode` 中全部可触发原因码（`allowed`、`stranger`、`multiple_faces`、`ambiguous_match`、`person_disabled`、`permission_not_yet_valid`、`permission_expired`、`out_of_schedule`）均已在真实双进程 + 真实模型 + CUDA 链路上产生并落库事件与抓拍图。
+- 受控场景的相似度为“同一张 LFW 图经视频压缩后与自身模板”的比对（0.9525~0.9766），仅说明链路与阈值判定工作正常，**不代表**真实门禁跨姿态/光照/距离的相似度分布，仍不能替代 6.3 节的域内样本校准。
+- 合成视频链路整帧耗时（`avg_frame≈23~27 ms`、`avg_detect≈15.6~18.2 ms`、`avg_embed≈1.25~3.18 ms`）满足默认 `detect_fps=5`（200 ms 预算）；USB 1280×720 整帧 `avg_detect≈58.6~61.7 ms` 也低于 200 ms 预算。仍属单场景短时功能验证，不代表长时间运行稳定性。
 
 ---
 
@@ -408,23 +445,22 @@ uv run pytest tests/unit/test_evaluate_recognition_script.py -q
 - **真实 Linux 目标机**：systemd 双服务、`--extra gpu` 在 Linux 上的 CUDA/cuDNN 加载、驱动兼容性与 `SupplementaryGroups=video render` 设备权限；
 - **真机 RTSP / IPC 摄像头联调**：取流、丢帧、夜间/逆光、运动模糊、摄像头安装高度与俯角对检测与识别的影响；
 - **域内真实门禁样本的阈值校准**：在真实门禁点位采集注册照与查询帧（覆盖不同距离、姿态、光照、遮挡），按 DESIGN 5.10 流程重新评估并给出最终 `recognition.similarity_threshold`；
-- **SCRFD / GPU 端到端验证**：本机 USB 摄像头端到端验证仅完成于旧 YOLO 检测 + `CPUExecutionProvider` 时期（第 5.4 节历史记录），本次 SCRFD 重测未重跑 USB 端到端链路，GPU 也仅完成离线 benchmark 与模型清单校验，尚未在 SCRFD 与 GPU 下跑完整 Web + 推理 + 摄像头链路与性能；
-- **Web multipart 上传图片成功注册的真实端到端链路**：第 5.4 节的端到端验证走摄像头抓拍注册，上传预览帧只走到质量门控 422；上传注册成功路径目前由单元测试 / 集成测试与前端 E2E 覆盖；
-- **`person_disabled` 之外的权限原因码的真实触发**：`permission_not_yet_valid`、`permission_expired`、`out_of_schedule`、`multiple_faces`、`ambiguous_match` 在端到端链路中的真实触发尚未验证（目前由单元测试 / 集成测试覆盖）；
-- 不同并发/长时间运行下的性能与内存稳定性（本次 benchmark 为单进程离线测量）。
+- **不同并发/长时间运行下的性能与内存稳定性**（本次 benchmark 为单进程离线测量；5.5 节的端到端验证为单场景短时功能验证）。
+
+已由 5.5 节（2026-12-28，Windows 本机 SCRFD + ArcFace + `CUDAExecutionProvider` 真实双进程）覆盖、不再列为未验证项的内容：SCRFD / GPU 端到端验证（USB 摄像头 + file 源合成视频，模型实际启用 CUDA 且未回退，含 `model_loaded` 日志与 `/internal/health` 核对）；Web multipart 上传图片成功注册的真实端到端链路（7 次上传均返回 201 并触发底库重载，`gallery_state.version` 递增）；`person_disabled` 之外权限原因码的真实触发（`permission_not_yet_valid`、`permission_expired`、`out_of_schedule`、`multiple_faces`、`ambiguous_match`、`stranger` 与 `allowed`）。`liveness_failed` 因第一版按 ADR-0003 明确不做活体检测（`liveness.enabled=false`，noop）不在第一版范围内，不计为缺失项。
 
 ---
 
 ## 7. 结论与后续
 
-以下结论基于 2026-12-28 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx` 的实测结果（第 5.4 节端到端为旧 YOLO 历史记录，已单独标注）。
+以下结论基于 2026-12-28 SCRFD `det_500m.onnx` + ArcFace `w600k_mbf.onnx` 的实测结果（第 5.4 节端到端为旧 YOLO 历史记录，已单独标注；第 5.5 节为本机 SCRFD + GPU 端到端受控功能验证）。
 
 1. **性能**：在本机（Windows 11 + RTX 4060 Laptop GPU 8 GB）上，GPU（`CUDAExecutionProvider`）已实测生效且未静默回退 CPU；640 输入下的人脸检测+对齐+嵌入合计约 16.7 ms/张（59.8 帧/秒），相对 CPU 的约 62.6 ms/张（16.0 帧/秒）提升约 3.7 倍（检测 3.1 倍、对齐+嵌入 6.1 倍）。CPU 路径均值 62.6 ms、p95 约 82.4 ms，可满足默认 `detect_fps: 5`（200 ms 预算）；GPU 路径余量充足。部署目标机（Linux）上仍需按 [README.md](../README.md)“GPU 组配置”完成驱动、运行库与设备权限验证。
 2. **识别效果**：LFW 1:1 验证在 SCRFD 检测模型、本机权重与配置 0.45 下达到准确率 0.9368（标准口径）/ 0.9574（运行时质量门控口径），EER 0.0426 / 0.0058；10 折交叉验证（折划分符合官方 View 2 分组）的合并准确率为 0.9742 / 0.9951。开放集 1:N（423 个注册身份）运行时口径 Rank-1 为 0.9989 / 0.9989（reg1 / reg3），阈值 0.45 下 FAR 为 0、误识别率 ≤ 0.0008。该结果说明“SCRFD 检测 + 5 点对齐 + ArcFace 类 512 维嵌入”的链路在无约束人脸上可用，但**它不是门禁 1:N 识别率**，且运行时口径以拒绝约 23% 的图片为代价。
 3. **质量门控是开放集识别的关键**：跳过质量门控时出现 0.9554/0.9680 的高分冒充分数、0.0020/0.0070 的 FAR 与 0.0051/0.0295 的误识别率，且无安全阈值；启用运行时质量门控后，0.45 阈值下 FAR 为 0、误识别率 ≤ 0.0008、Rank-1 0.9989，但会拒绝约 23% 的图片（其中约 78% 为多人脸），并降低注册图可用率（reg1 332/423、reg3 974/1,269 张）。实际部署应引导用户提供高质量注册照，并关注质量拒绝码的分布。
 4. **阈值仍待真实场景校准**：在本 LFW 切分下运行时口径推荐阈值为 0.365（reg1）与 0.482（reg3），0.45 处于同一量级但在 reg3 下略低于推荐值；推荐阈值随注册照数量/质量变化明显。最终阈值必须在真实门禁点位的摄像头样本上重新校准（[docs/DESIGN.md](DESIGN.md) 第 5.10 节），并将结论与样本说明写入 `config.yaml` 注释和本文档。本次未改动 `config/config.example.yaml` 的默认值。
-5. **端到端与低质量样本**：端到端主链路最近一次完整验证为 2026-12-26 旧 YOLO 检测 + USB 摄像头（CPU 路径，第 5.4 节），本次 SCRFD 未重跑；旧记录中同一人同一机位相似度在 0.4094~0.9529 间波动（旧 YOLO），0.4094 低于 0.45 被判为陌生人，说明 0.45 需要真实场景标定与多模板注册。SCRFD 对 640×480 暗光/低头/戴眼镜探针帧最高检测分 0.3454（默认 0.5 阈值下 0 检出），属低质量门控预期行为；采集应使用 1280×720 等分辨率并保证人脸 ≥ 80 px 与充足光照。
+5. **端到端与低质量样本**：2026-12-28 已在 Windows 本机完成 SCRFD + ArcFace + CUDA 的端到端功能验证（第 5.5 节）：模型实际启用 `CUDAExecutionProvider`（`dropped_providers=[]`）；USB 摄像头 1280×720 进入 `streaming`（约 15 fps、`reconnects_total=0`）并自动抓拍落库 stranger 事件；multipart 上传注册返回 201 且底库重载；file 源合成视频覆盖除 `liveness_failed`（第一版不做活体检测）外全部原因码并落库事件与抓拍图。受控同图/近同图场景相似度为 0.9525~0.9766、陌生人 0.159~0.1741，仅说明链路与阈值判定工作正常，**不代表**真实门禁跨姿态/光照/距离的相似度分布。历史记录（2026-12-26 旧 YOLO 检测 + USB 摄像头、CPU 路径，第 5.4 节）中同一人同一机位相似度在 0.4094~0.9529 间波动，0.4094 低于 0.45 被判为陌生人，仍说明 0.45 需要真实场景标定与多模板注册。SCRFD 对 640×480 暗光/低头/戴眼镜探针帧最高检测分 0.3454（默认 0.5 阈值下 0 检出），属低质量门控预期行为；采集应使用 1280×720 等分辨率并保证人脸 ≥ 80 px 与充足光照。
 6. **后续待办**：
-   - 补充 SCRFD 下的 USB 端到端复测、GPU 端到端验证，以及真机 RTSP/IPC 摄像头与 Linux 目标机联调后的端到端实测与域内样本校准记录（见 6.3 节）；
+   - 在真实门禁点位采集注册照与查询帧完成域内阈值校准，并补充真机 RTSP/IPC 摄像头与真实 Linux 目标机联调后的端到端实测与长时间稳定性记录（见 6.3 节）；本机 SCRFD + GPU 受控端到端功能验证（5.5 节）已完成；
    - 若评测需要覆盖视频帧，可扩展脚本支持从本地视频或画面序列抽样，或在目标机上直接运行 open-set 口径；
    - 其余安全与合规要求不变：LFW 数据、切分清单、评测 JSON 与权重均在仓库外，不入库、不再分发；引用 LFW 时请使用 2.3 节的论文引用。

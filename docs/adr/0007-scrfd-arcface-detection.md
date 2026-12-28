@@ -42,7 +42,7 @@
 - **健康检查与日志元数据**：`models.detector` 的 `id` 变为 `scrfd-500m-640`（示例清单），`source` 变为 `"scrfd"`；接口形态不变。
 - **配置**：`DetectorConfig` 字段不变；已有 `config.yaml` 若显式写了 `nms_iou: 0.45` 仍可运行，建议改为 `0.4` 以与官方一致。
 - **依赖与命名**：移除 `export` 依赖组（torch / ultralytics 不再需要）；`pyproject.toml` 项目名改为 `face-access`，`uv.lock` 保持一致；运行时依赖仍只含 ONNX Runtime 等（ADR-0001）。
-- **评测与文档**：离线评测复用同一运行时检测链路，数据结构不变；`docs/EVALUATION.md` 已在 SCRFD + ArcFace 下完成重测（2026-12-28：LFW `runtime` 准确率 0.9574 / EER 0.0058，开放集 `runtime` Rank-1 0.9989，GPU benchmark 合计 16.72 ms/张），检测器切换前（YOLO）的数值保留为历史记录并明确标注；`docs/MODEL_WEIGHTS.md` 的权重清单与实测数据已同步更新。SCRFD 下的 USB 端到端复测与 GPU 端到端验证尚未完成，仍由 issue #13 跟踪。
+- **评测与文档**：离线评测复用同一运行时检测链路，数据结构不变；`docs/EVALUATION.md` 已在 SCRFD + ArcFace 下完成重测（2026-12-28：LFW `runtime` 准确率 0.9574 / EER 0.0058，开放集 `runtime` Rank-1 0.9989，GPU benchmark 合计 16.72 ms/张），检测器切换前（YOLO）的数值保留为历史记录并明确标注；`docs/MODEL_WEIGHTS.md` 的权重清单与实测数据已同步更新。SCRFD + GPU 端到端功能验证已由 2026-12-28 实测补充（USB 摄像头 + file 源合成视频，覆盖 multipart 上传注册与除 `liveness_failed` 外全部原因码，见 `docs/EVALUATION.md` 5.5 节）；真机 RTSP/IPC 摄像头、真实 Linux 目标机与域内样本阈值校准仍由 issue #13 跟踪。
 
 ## Considered Options
 
