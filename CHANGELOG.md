@@ -2,11 +2,13 @@
 
 本文件记录 **SCRFD + ArcFace 门禁人脸识别系统（face-access）** 的所有重要变更。
 
-> 项目早期名称为“YOLO 门禁人脸识别系统（yolo-face-access）”，检测模型为 YOLO，GitHub 仓库亦曾用名 `yolo-face-access`（2026-12-28 更名为 `face-access`）；`[1.0.0]` 及 `[Unreleased]` 中本次变更之前的条目均按当时事实保留原样，对应评测数据基于旧 YOLO 检测模型。
+> 项目早期名称为“YOLO 门禁人脸识别系统（yolo-face-access）”，检测模型为 YOLO，GitHub 仓库亦曾用名 `yolo-face-access`（2026-12-28 更名为 `face-access`）；`[1.0.0]` 及 `[2.0.0]` 中本次变更之前的条目均按当时事实保留原样，对应评测数据基于旧 YOLO 检测模型。
 
 格式基于 [Keep a Changelog 1.1.0](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [2.0.0] - 2026-12-29
+
+检测模型由 YOLO 切换为 InsightFace SCRFD（`det_500m.onnx` + `w600k_mbf.onnx` 官方配对），模型清单升至 schema v2，项目与仓库统一更名为 `face-access`；新增离线识别评测脚本与完整 SCRFD + ArcFace 离线/GPU 端到端实测记录，并补齐非技术演示指南与反向代理 HTTPS 部署指引。
 
 ### Added
 
