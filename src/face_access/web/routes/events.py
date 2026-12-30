@@ -9,7 +9,11 @@ from face_access.application.ports import MediaStoreError
 from face_access.application.services.errors import AppError
 from face_access.application.services.time_utils import to_local
 from face_access.web.deps import ComponentsDep, require_auth
-from face_access.web.schemas import parse_event_query
+from face_access.web.schemas import (
+    parse_event_batch_delete_request,
+    parse_event_query,
+    read_json_object,
+)
 from face_access.web.serializers import (
     serialize_event_detail,
     serialize_event_page,
@@ -49,6 +53,18 @@ def export_events(
     )
 
 
+@router.post("/events/batch-delete")
+async def batch_delete_events(
+    request: Request,
+    components: ComponentsDep,
+) -> JSONResponse:
+    """批量删除通行事件并清理关联抓拍图。"""
+    payload = await read_json_object(request)
+    ids = parse_event_batch_delete_request(payload)
+    deleted = components.event_service.delete_events(ids)
+    return JSONResponse(status_code=200, content={"deleted": deleted})
+
+
 @router.get("/events/{event_id}")
 def get_event(
     event_id: str,
@@ -57,6 +73,16 @@ def get_event(
     """事件详情（含阈值快照、跟踪 ID、创建时间等）。"""
     record = components.event_service.get_event(event_id)
     return JSONResponse(status_code=200, content=serialize_event_detail(record, tz=components.tz))
+
+
+@router.delete("/events/{event_id}", status_code=204)
+def delete_event(
+    event_id: str,
+    components: ComponentsDep,
+) -> Response:
+    """删除单条通行事件并清理关联抓拍图；不存在返回 404。"""
+    components.event_service.delete_event(event_id)
+    return Response(status_code=204)
 
 
 @router.get("/events/{event_id}/snapshot")

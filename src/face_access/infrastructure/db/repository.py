@@ -1006,6 +1006,39 @@ class SqlAlchemyEventRepository(_RepositoryBase):
 
         return self._run(op)
 
+    def delete(self, event_id: str) -> bool:
+        if not event_id:
+            return False
+
+        def op(session: Session) -> bool:
+            result = session.execute(
+                delete(AccessEvent)
+                .where(AccessEvent.id == event_id)
+                .execution_options(synchronize_session=False)
+            )
+            return _affected_rows(result) > 0
+
+        return self._run(op)
+
+    def delete_by_ids(self, event_ids: Sequence[str]) -> int:
+        ids = list(dict.fromkeys(event_id for event_id in event_ids if event_id))
+        if not ids:
+            return 0
+
+        def op(session: Session) -> int:
+            deleted = 0
+            for start in range(0, len(ids), MAX_BATCH_SIZE):
+                chunk = ids[start : start + MAX_BATCH_SIZE]
+                result = session.execute(
+                    delete(AccessEvent)
+                    .where(AccessEvent.id.in_(chunk))
+                    .execution_options(synchronize_session=False)
+                )
+                deleted += _affected_rows(result)
+            return deleted
+
+        return self._run(op)
+
     def delete_before(self, cutoff: datetime, batch_size: int = 500) -> int:
         _validate_batch_size(batch_size)
         cutoff_db = _db_dt(cutoff)

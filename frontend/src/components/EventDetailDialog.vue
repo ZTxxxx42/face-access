@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /** 通行事件详情弹窗：按需拉取 GET /api/events/{id}，展示全部字段与抓拍大图。 */
+import { Delete } from '@element-plus/icons-vue'
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { getEvent } from '@/api/events'
+import { deleteEvent, getEvent } from '@/api/events'
 import type { EventDetail } from '@/types/api'
 import { describeError, isAbortError, isApiError } from '@/utils/errors'
 import { formatDateTime, formatMetric, formatSimilarity } from '@/utils/format'
@@ -12,8 +13,16 @@ import { decisionLabel, decisionTone, reasonLabel, snapshotStatusLabel } from '@
 import SnapshotImage from './SnapshotImage.vue'
 import StatusPill from './StatusPill.vue'
 
-const props = defineProps<{
-  eventId: string | null
+const props = withDefaults(
+  defineProps<{
+    eventId: string | null
+    allowDelete?: boolean
+  }>(),
+  { allowDelete: true },
+)
+
+const emit = defineEmits<{
+  (e: 'deleted', id: string): void
 }>()
 
 const visible = defineModel<boolean>({ default: false })
@@ -21,6 +30,7 @@ const router = useRouter()
 
 const detail = ref<EventDetail | null>(null)
 const loading = ref(false)
+const deleting = ref(false)
 const errorMessage = ref('')
 const errorCode = ref('')
 
@@ -75,6 +85,36 @@ function goPerson(): void {
 
 function toneOfDecision(code: string): 'ok' | 'bad' | 'warn' | 'neutral' {
   return decisionTone(code)
+}
+
+async function handleDelete(): Promise<void> {
+  const current = detail.value
+  if (!current || deleting.value) return
+  try {
+    await ElMessageBox.confirm(
+      '删除后该条通行记录及关联抓拍图将被永久移除且无法恢复，确定删除吗？',
+      '删除通行记录',
+      {
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      },
+    )
+  } catch {
+    return
+  }
+  deleting.value = true
+  try {
+    await deleteEvent(current.id)
+    ElMessage.success('已删除该通行记录')
+    visible.value = false
+    emit('deleted', current.id)
+  } catch (error) {
+    ElMessage.error(describeError(error, '删除通行记录失败，请稍后重试'))
+  } finally {
+    deleting.value = false
+  }
 }
 </script>
 
@@ -213,6 +253,22 @@ function toneOfDecision(code: string): 'ok' | 'bad' | 'warn' | 'neutral' {
         </div>
       </div>
     </div>
+
+    <template v-if="detail" #footer>
+      <div class="ed__footer">
+        <el-button
+          v-if="props.allowDelete"
+          type="danger"
+          plain
+          :icon="Delete"
+          :loading="deleting"
+          @click="handleDelete"
+        >
+          {{ deleting ? '删除中…' : '删除记录' }}
+        </el-button>
+        <el-button class="ed__footer-close" @click="visible = false">关闭</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 
@@ -421,6 +477,17 @@ function toneOfDecision(code: string): 'ok' | 'bad' | 'warn' | 'neutral' {
 .ed__snap-none-sub {
   font-size: 12px;
   color: var(--fa-ink-400);
+}
+
+.ed__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ed__footer-close {
+  margin-left: auto;
 }
 
 @media (max-width: 720px) {

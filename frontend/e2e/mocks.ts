@@ -490,7 +490,29 @@ export async function mockApi(page: Page, options: MockApiOptions = {}): Promise
       return
     }
 
+    if (pathname === '/api/events/batch-delete' && method === 'POST') {
+      const ids = Array.isArray((body as { ids?: unknown } | null)?.ids)
+        ? ((body as { ids: unknown[] }).ids.filter((item): item is string => typeof item === 'string'))
+        : []
+      const before = state.events.length
+      state.events = state.events.filter((item) => !ids.includes(item.id))
+      await fulfillJson(route, 200, { deleted: before - state.events.length })
+      return
+    }
+
     const eventMatch = pathname.match(/^\/api\/events\/([^/]+)$/)
+    if (eventMatch && method === 'DELETE') {
+      const id = decodeURIComponent(eventMatch[1])
+      const index = state.events.findIndex((item) => item.id === id)
+      if (index === -1) {
+        await fulfillError(route, 404, 'not_found', '通行记录不存在')
+        return
+      }
+      state.events.splice(index, 1)
+      await route.fulfill({ status: 204, body: '' })
+      return
+    }
+
     if (eventMatch && method === 'GET') {
       const id = decodeURIComponent(eventMatch[1])
       const event = state.events.find((item) => item.id === id)

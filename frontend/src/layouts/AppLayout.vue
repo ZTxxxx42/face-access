@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
 .layout {
   display: flex;
   height: 100vh;
-  min-width: 1024px;
+  min-width: 0;
   background: var(--fa-paper);
   overflow: hidden;
 }
@@ -446,6 +446,44 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: auto;
   padding: 20px 24px 28px;
+}
+
+@media (max-width: 960px) {
+  .sidebar {
+    width: 64px;
+  }
+
+  .sidebar__brand {
+    justify-content: center;
+    padding: 0 8px;
+  }
+
+  .sidebar__brand-text,
+  .nav-item__label,
+  .sidebar__foot span:not(.sidebar__status-dot) {
+    display: none;
+  }
+
+  .nav-item {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar__foot {
+    justify-content: center;
+  }
+
+  .topbar {
+    padding: 0 14px;
+  }
+
+  .topbar__username {
+    display: none;
+  }
+
+  .content {
+    padding: 14px 16px 24px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -5,17 +5,21 @@
  * - 支持暂停/继续、切换标注（重建流）、手动重连与单帧探测；
  * - 连接看门狗：长时间未收到首帧时视为异常并触发诊断重连。
  */
-import { RefreshRight, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import { FullScreen, RefreshRight, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { listEvents } from '@/api/events'
 import {
   PREVIEW_STREAM_PATH,
   previewStreamUrl,
   probePreviewFrame,
 } from '@/api/preview'
+import EventDetailDialog from '@/components/EventDetailDialog.vue'
 import StatusPill from '@/components/StatusPill.vue'
+import type { EventSummary } from '@/types/api'
 import { friendlyMessage, isAbortError, isApiError } from '@/utils/errors'
-import { formatClock } from '@/utils/format'
+import { formatClock, formatDateTime } from '@/utils/format'
+import { decisionLabel, decisionTone, reasonLabel } from '@/utils/labels'
 
 type Phase = 'connecting' | 'live' | 'error' | 'paused'
 
@@ -285,19 +289,98 @@ async function runManualProbe(): Promise<void> {
   }
 }
 
+/* ---------- 全屏预览 ---------- */
+const viewportRef = ref<HTMLElement | null>(null)
+const isFullscreen = ref(false)
+
+function syncFullscreen(): void {
+  isFullscreen.value = Boolean(document.fullscreenElement)
+}
+
+async function toggleFullscreen(): Promise<void> {
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen()
+    } else if (viewportRef.value?.requestFullscreen) {
+      await viewportRef.value.requestFullscreen()
+    }
+  } catch {
+    // 浏览器不支持或权限被拒时静默忽略
+  }
+}
+
+/* ---------- 最近通行动态 ---------- */
+const RECENT_EVENTS_POLL_MS = 5000
+const recentEvents = ref<EventSummary[]>([])
+const recentLoaded = ref(false)
+const detailVisible = ref(false)
+const detailEventId = ref<string | null>(null)
+let recentTimer: ReturnType<typeof setInterval> | null = null
+let recentController: AbortController | null = null
+
+async function loadRecentEvents(): Promise<void> {
+  recentController?.abort()
+  const controller = new AbortController()
+  recentController = controller
+  try {
+    const page = await listEvents(
+      { page: 1, page_size: 6, order: 'occurred_at_desc' },
+      controller.signal,
+    )
+    if (!controller.signal.aborted) {
+      recentEvents.value = Array.isArray(page.items) ? page.items : []
+      recentLoaded.value = true
+    }
+  } catch (error) {
+    if (!isAbortError(error)) {
+      recentLoaded.value = true
+    }
+  } finally {
+    if (recentController === controller) recentController = null
+  }
+}
+
+function openRecentDetail(item: EventSummary): void {
+  detailEventId.value = item.id
+  detailVisible.value = true
+}
+
+function onRecentDeleted(): void {
+  void loadRecentEvents()
+}
+
+function recentWho(item: EventSummary): string {
+  if (item.person_name) return item.person_name
+  return item.is_stranger ? '未登记陌生人' : '未知人员'
+}
+
 onMounted(() => {
   connect()
   tickTimer = setInterval(tick, 500)
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  void loadRecentEvents()
+  recentTimer = setInterval(() => {
+    if (!document.hidden && !detailVisible.value) {
+      void loadRecentEvents()
+    }
+  }, RECENT_EVENTS_POLL_MS)
 })
 
 onBeforeUnmount(() => {
   generation += 1
   clearRetry()
   clearProbe()
+  recentController?.abort()
+  recentController = null
   if (tickTimer !== null) {
     clearInterval(tickTimer)
     tickTimer = null
   }
+  if (recentTimer !== null) {
+    clearInterval(recentTimer)
+    recentTimer = null
+  }
+  document.removeEventListener('fullscreenchange', syncFullscreen)
   streamUrl.value = ''
 })
 </script>
@@ -307,7 +390,11 @@ onBeforeUnmount(() => {
     <div class="pv-grid">
       <!-- 视频区 -->
       <section class="pv-stage fa-panel" aria-label="实时视频预览">
-        <div class="pv-viewport" :class="{ 'is-paused': phase === 'paused', 'is-live': phase === 'live' }">
+        <div
+          ref="viewportRef"
+          class="pv-viewport"
+          :class="{ 'is-paused': phase === 'paused', 'is-live': phase === 'live' }"
+        >
           <img
             v-if="streamUrl"
             :key="cacheBust"
@@ -385,12 +472,46 @@ onBeforeUnmount(() => {
           </div>
           <div class="pv-stage__bar-right">
             <span class="pv-stage__clock mono" aria-label="本地当前时间">{{ clockText }}</span>
+            <el-button
+              size="small"
+              text
+              :icon="FullScreen"
+              class="pv-fullscreen-btn"
+              @click="toggleFullscreen"
+            >
+              {{ isFullscreen ? '退出全屏' : '全屏' }}
+            </el-button>
           </div>
         </div>
       </section>
 
       <!-- 控制面板 -->
       <aside class="pv-side">
+        <section class="fa-panel pv-card">
+          <header class="fa-panel__head">
+            <h2 class="fa-panel__title">最近通行动态</h2>
+            <RouterLink to="/events" class="pv-more-link">全部记录</RouterLink>
+          </header>
+          <div class="fa-panel__body pv-recent">
+            <div v-if="!recentLoaded" class="pv-recent__empty">正在加载最近动态…</div>
+            <div v-else-if="recentEvents.length === 0" class="pv-recent__empty">暂无通行记录</div>
+            <ul v-else class="pv-recent__list">
+              <li v-for="item in recentEvents" :key="item.id">
+                <button type="button" class="pv-recent__item" @click="openRecentDetail(item)">
+                  <StatusPill :tone="decisionTone(item.decision)" size="sm" dot>
+                    {{ decisionLabel(item.decision) }}
+                  </StatusPill>
+                  <div class="pv-recent__info">
+                    <span class="pv-recent__who">{{ recentWho(item) }}</span>
+                    <span class="pv-recent__reason">{{ reasonLabel(item.decision_reason) }}</span>
+                  </div>
+                  <span class="pv-recent__time mono">{{ formatDateTime(item.occurred_at).slice(11) }}</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </section>
+
         <section class="fa-panel pv-card">
           <header class="fa-panel__head">
             <h2 class="fa-panel__title">预览控制</h2>
@@ -448,46 +569,41 @@ onBeforeUnmount(() => {
                 错误码：{{ probeResult.code }}
               </p>
             </div>
-          </div>
-        </section>
 
-        <section class="fa-panel pv-card">
-          <header class="fa-panel__head">
-            <h2 class="fa-panel__title">连接说明</h2>
-          </header>
-          <div class="fa-panel__body">
-            <dl class="pv-info">
-              <div class="pv-info__row">
-                <dt>视频流</dt>
-                <dd class="mono">MJPEG · {{ annotated ? 'annotated=1' : 'annotated=0' }}</dd>
-              </div>
-              <div class="pv-info__row">
-                <dt>当前模式</dt>
-                <dd>{{ annotated ? '叠加检测框与识别标注' : '原始摄像头画面' }}</dd>
-              </div>
-              <div class="pv-info__row">
-                <dt>重连策略</dt>
-                <dd class="mono">{{ backoffText }}</dd>
-              </div>
-              <div class="pv-info__row">
-                <dt>看门狗</dt>
-                <dd>超过 {{ STALL_MS / 1000 }} 秒未建立画面即诊断并重连</dd>
-              </div>
-            </dl>
-            <p class="pv-note">
-              视频流通过同源 &lt;img&gt; 加载，自动携带会话 Cookie；断开后会自动探测并重连，无需手动刷新页面。
-            </p>
+            <details class="pv-details">
+              <summary class="pv-details__summary">连接参数与重连策略</summary>
+              <dl class="pv-info">
+                <div class="pv-info__row">
+                  <dt>视频流</dt>
+                  <dd class="mono">MJPEG · {{ annotated ? 'annotated=1' : 'annotated=0' }}</dd>
+                </div>
+                <div class="pv-info__row">
+                  <dt>当前模式</dt>
+                  <dd>{{ annotated ? '叠加检测框与识别标注' : '原始摄像头画面' }}</dd>
+                </div>
+                <div class="pv-info__row">
+                  <dt>重连策略</dt>
+                  <dd class="mono">{{ backoffText }}</dd>
+                </div>
+                <div class="pv-info__row">
+                  <dt>看门狗</dt>
+                  <dd>超过 {{ STALL_MS / 1000 }} 秒未建立画面即诊断并重连</dd>
+                </div>
+              </dl>
+            </details>
           </div>
         </section>
       </aside>
     </div>
+
+    <EventDetailDialog v-model="detailVisible" :event-id="detailEventId" @deleted="onRecentDeleted" />
   </div>
 </template>
 
 <style scoped>
 .pv-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 330px;
   gap: 16px;
   align-items: start;
 }
@@ -732,10 +848,126 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.pv-stage__bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .pv-stage__clock {
   font-size: 12px;
   color: var(--fa-ink-500);
   font-variant-numeric: tabular-nums;
+}
+
+.pv-fullscreen-btn {
+  color: var(--fa-ink-700);
+  padding: 0 6px;
+  height: 26px;
+}
+
+.pv-more-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fa-teal-600);
+}
+
+.pv-more-link:hover {
+  color: var(--fa-teal-700);
+  text-decoration: underline;
+}
+
+.pv-recent {
+  padding: 8px 10px;
+}
+
+.pv-recent__empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--fa-ink-400);
+}
+
+.pv-recent__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pv-recent__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--fa-radius);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background var(--fa-dur) var(--fa-ease),
+    border-color var(--fa-dur) var(--fa-ease);
+}
+
+.pv-recent__item:hover {
+  background: var(--fa-teal-050);
+  border-color: rgba(31, 111, 120, 0.2);
+}
+
+.pv-recent__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.pv-recent__who {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fa-ink-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pv-recent__reason {
+  font-size: 11.5px;
+  color: var(--fa-ink-500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pv-recent__time {
+  font-size: 11.5px;
+  color: var(--fa-ink-400);
+  flex: none;
+}
+
+.pv-details {
+  border-top: 1px dashed var(--fa-border);
+  padding-top: 10px;
+}
+
+.pv-details__summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fa-ink-500);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pv-details__summary:hover {
+  color: var(--fa-teal-600);
+}
+
+.pv-details[open] .pv-info {
+  margin-top: 10px;
 }
 
 /* ---------- 侧栏 ---------- */

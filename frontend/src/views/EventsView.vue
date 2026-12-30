@@ -3,11 +3,19 @@
  * 通行记录：筛选（时间范围 / 决策 / 原因码多选 / 是否陌生人 / 人员搜索 / 排序）、分页、详情弹窗、抓拍大图、导出 CSV。
  * 路由 query 为筛选与分页的单一事实源，刷新与前进后退均可还原。
  */
-import { Download, Refresh, Search, View } from '@element-plus/icons-vue'
+import { Delete, Download, Refresh, Search, View } from '@element-plus/icons-vue'
+import type { TableInstance } from 'element-plus'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { exportEvents, listEvents, eventFilterParams, EVENT_PAGE_SIZES } from '@/api/events'
+import {
+  batchDeleteEvents,
+  deleteEvent,
+  exportEvents,
+  listEvents,
+  eventFilterParams,
+  EVENT_PAGE_SIZES,
+} from '@/api/events'
 import EventDetailDialog from '@/components/EventDetailDialog.vue'
 import SnapshotImage from '@/components/SnapshotImage.vue'
 import StatusPill from '@/components/StatusPill.vue'
@@ -144,8 +152,61 @@ function clearPersonFilter(): void {
   commit({ ...filters.value, personId: '' }, 1)
 }
 
-function onOrderChange(): void {
-  commit(filters.value, 1)
+function onOrderChange(nextOrder: EventFilterState['order']): void {
+  commit({ ...filters.value, order: nextOrder }, 1)
+}
+
+/* ---------- 快捷筛选与时间预设 ---------- */
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function formatLocalIso(date: Date): string {
+  return (
+    `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}` +
+    `T${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+  )
+}
+
+function applyTimePreset(preset: 'today' | '24h' | '7d'): void {
+  const now = new Date()
+  let start: Date
+  if (preset === 'today') {
+    start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+  } else if (preset === '24h') {
+    start = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+  } else {
+    start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+  }
+  formError.value = ''
+  commit(
+    {
+      ...filters.value,
+      from: formatLocalIso(start),
+      to: formatLocalIso(now),
+    },
+    1,
+  )
+}
+
+function toggleQuickStranger(): void {
+  commit(
+    {
+      ...filters.value,
+      isStranger: filters.value.isStranger === 'true' ? '' : 'true',
+    },
+    1,
+  )
+}
+
+function toggleQuickDenied(): void {
+  commit(
+    {
+      ...filters.value,
+      decision: filters.value.decision === 'denied' ? '' : 'denied',
+    },
+    1,
+  )
 }
 
 function onPageChange(page: number): void {
@@ -226,6 +287,116 @@ function retry(): void {
   void load()
 }
 
+/* ---------- 自动刷新（可选） ---------- */
+const AUTO_REFRESH_MS = 10_000
+const autoRefresh = ref(false)
+let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+
+function stopAutoRefreshTimer(): void {
+  if (autoRefreshTimer !== null) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+}
+
+watch(autoRefresh, (enabled) => {
+  stopAutoRefreshTimer()
+  if (!enabled) return
+  autoRefreshTimer = setInterval(() => {
+    if (
+      document.hidden ||
+      loading.value ||
+      detailVisible.value ||
+      lightboxVisible.value ||
+      selectedRows.value.length > 0
+    ) {
+      return
+    }
+    void load()
+  }, AUTO_REFRESH_MS)
+})
+
+/* ---------- 单条与批量删除 ---------- */
+const tableRef = ref<TableInstance | null>(null)
+const selectedRows = ref<EventSummary[]>([])
+const deletingId = ref<string | null>(null)
+const batchDeleting = ref(false)
+
+function onSelectionChange(selection: EventSummary[]): void {
+  selectedRows.value = selection
+}
+
+function clearSelection(): void {
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+}
+
+async function handleDeleteOne(row: EventSummary): Promise<void> {
+  if (deletingId.value || batchDeleting.value) return
+  const who = row.person_name || (row.is_stranger ? '未登记人员' : '未知人员')
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${who}」于 ${formatDateTime(row.occurred_at)} 的通行记录吗？关联抓拍图也将一并清理且不可恢复。`,
+      '删除通行记录',
+      {
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      },
+    )
+  } catch {
+    return
+  }
+  deletingId.value = row.id
+  try {
+    await deleteEvent(row.id)
+    ElMessage.success('已删除该通行记录')
+    clearSelection()
+    await load()
+  } catch (error) {
+    ElMessage.error(describeError(error, '删除通行记录失败，请稍后重试'))
+  } finally {
+    deletingId.value = null
+  }
+}
+
+async function handleBatchDelete(): Promise<void> {
+  const targets = selectedRows.value
+  if (targets.length === 0 || batchDeleting.value || deletingId.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除已选中的 ${targets.length} 条通行记录吗？关联抓拍图也将一并清理且不可恢复。`,
+      '批量删除通行记录',
+      {
+        confirmButtonText: `确认删除（${targets.length} 条）`,
+        cancelButtonText: '取消',
+        type: 'warning',
+        distinguishCancelAndClose: true,
+      },
+    )
+  } catch {
+    return
+  }
+  batchDeleting.value = true
+  try {
+    const ids = targets.map((item) => item.id)
+    const result = await batchDeleteEvents(ids)
+    ElMessage.success(`已删除 ${result.deleted} 条通行记录`)
+    clearSelection()
+    await load()
+  } catch (error) {
+    ElMessage.error(describeError(error, '批量删除通行记录失败，请稍后重试'))
+  } finally {
+    batchDeleting.value = false
+  }
+}
+
+function onEventDeleted(): void {
+  clearSelection()
+  void load()
+}
+
 /* ---------- 导出 CSV ---------- */
 const exporting = ref(false)
 
@@ -291,6 +462,7 @@ function reasonsSummary(): string {
 onBeforeUnmount(() => {
   requestSeq += 1
   controller?.abort()
+  stopAutoRefreshTimer()
 })
 </script>
 
@@ -298,6 +470,30 @@ onBeforeUnmount(() => {
   <div class="page events-page">
     <!-- 筛选面板 -->
     <section class="fa-panel filter-panel">
+      <div class="quick-bar" aria-label="快捷筛选">
+        <span class="quick-bar__label">快捷筛选</span>
+        <button type="button" class="quick-pill" @click="applyTimePreset('today')">今天</button>
+        <button type="button" class="quick-pill" @click="applyTimePreset('24h')">近 24 小时</button>
+        <button type="button" class="quick-pill" @click="applyTimePreset('7d')">近 7 天</button>
+        <span class="quick-bar__sep" aria-hidden="true" />
+        <button
+          type="button"
+          class="quick-pill"
+          :class="{ 'is-active': filters.isStranger === 'true' }"
+          @click="toggleQuickStranger"
+        >
+          仅陌生人
+        </button>
+        <button
+          type="button"
+          class="quick-pill"
+          :class="{ 'is-active': filters.decision === 'denied' }"
+          @click="toggleQuickDenied"
+        >
+          仅拒绝
+        </button>
+      </div>
+
       <div class="filter-grid">
         <div class="field field--range">
           <label class="field__label">发生时间范围</label>
@@ -470,9 +666,33 @@ onBeforeUnmount(() => {
             <template v-if="hasFilters">（已应用筛选）</template>
           </span>
         </div>
-        <el-button size="small" :icon="Refresh" :loading="loading && loadedOnce" @click="retry">
-          刷新
-        </el-button>
+
+        <div v-if="selectedRows.length > 0" class="batch-bar" role="region" aria-label="批量操作">
+          <span class="batch-bar__count">
+            已选 <b class="mono">{{ selectedRows.length }}</b> 条
+          </span>
+          <el-button
+            type="danger"
+            size="small"
+            :icon="Delete"
+            :loading="batchDeleting"
+            :disabled="deletingId !== null"
+            @click="handleBatchDelete"
+          >
+            {{ batchDeleting ? '删除中…' : '批量删除' }}
+          </el-button>
+          <el-button size="small" link @click="clearSelection">取消选择</el-button>
+        </div>
+
+        <div class="list-head__right">
+          <label class="auto-refresh">
+            <span class="auto-refresh__label">自动刷新</span>
+            <el-switch v-model="autoRefresh" size="small" aria-label="每 10 秒自动刷新" />
+          </label>
+          <el-button size="small" :icon="Refresh" :loading="loading && loadedOnce" @click="retry">
+            刷新
+          </el-button>
+        </div>
       </header>
 
       <div v-if="errorMessage && rows.length > 0" class="inline-error" role="alert">
@@ -502,6 +722,7 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <el-table
+          ref="tableRef"
           v-loading="loading"
           :data="rows"
           :row-key="rowKey"
@@ -509,7 +730,10 @@ onBeforeUnmount(() => {
           size="small"
           stripe
           table-layout="fixed"
+          @selection-change="onSelectionChange"
         >
+          <el-table-column type="selection" width="44" fixed="left" />
+
           <el-table-column label="发生时间" width="150" fixed="left">
             <template #default="{ row }">
               <span class="mono cell-time">{{ formatDateTime(row.occurred_at) }}</span>
@@ -524,7 +748,14 @@ onBeforeUnmount(() => {
 
           <el-table-column label="姓名" min-width="100" show-overflow-tooltip>
             <template #default="{ row }">
-              <span :class="{ 'cell-dim': !row.person_name }">{{ rowName(row as EventSummary) }}</span>
+              <RouterLink
+                v-if="row.person_id && row.person_name"
+                :to="`/persons/${encodeURIComponent(row.person_id)}`"
+                class="person-link"
+              >
+                {{ row.person_name }}
+              </RouterLink>
+              <span v-else :class="{ 'cell-dim': !row.person_name }">{{ rowName(row as EventSummary) }}</span>
             </template>
           </el-table-column>
 
@@ -583,11 +814,24 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" width="76" align="center" fixed="right">
+          <el-table-column label="操作" width="124" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" size="small" :icon="View" @click="openDetail(row as EventSummary)">
-                详情
-              </el-button>
+              <div class="row-actions">
+                <el-button link type="primary" size="small" :icon="View" @click="openDetail(row as EventSummary)">
+                  详情
+                </el-button>
+                <el-button
+                  link
+                  type="danger"
+                  size="small"
+                  :icon="Delete"
+                  :loading="deletingId === row.id"
+                  :disabled="batchDeleting || (deletingId !== null && deletingId !== row.id)"
+                  @click="handleDeleteOne(row as EventSummary)"
+                >
+                  删除
+                </el-button>
+              </div>
             </template>
           </el-table-column>
 
@@ -632,7 +876,7 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- 详情弹窗 -->
-    <EventDetailDialog v-model="detailVisible" :event-id="detailId" />
+    <EventDetailDialog v-model="detailVisible" :event-id="detailId" @deleted="onEventDeleted" />
 
     <!-- 抓拍大图弹窗 -->
     <el-dialog
@@ -698,7 +942,58 @@ onBeforeUnmount(() => {
 
 /* ---- 筛选区 ---- */
 .filter-panel {
-  padding: 14px 16px 12px;
+  padding: 12px 16px 12px;
+}
+
+.quick-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--fa-border);
+}
+
+.quick-bar__label {
+  font-size: 11.5px;
+  color: var(--fa-ink-400);
+  margin-right: 2px;
+}
+
+.quick-bar__sep {
+  width: 1px;
+  height: 14px;
+  background: var(--fa-border);
+  margin: 0 2px;
+}
+
+.quick-pill {
+  border: 1px solid var(--fa-border);
+  background: var(--fa-surface-sunken);
+  color: var(--fa-ink-700);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background var(--fa-dur) var(--fa-ease),
+    border-color var(--fa-dur) var(--fa-ease),
+    color var(--fa-dur) var(--fa-ease);
+}
+
+.quick-pill:hover {
+  border-color: var(--fa-teal-500);
+  color: var(--fa-teal-700);
+  background: var(--fa-teal-050);
+}
+
+.quick-pill.is-active {
+  background: var(--fa-teal-600);
+  border-color: var(--fa-teal-600);
+  color: #ffffff;
 }
 
 .filter-grid {
@@ -852,14 +1147,68 @@ onBeforeUnmount(() => {
 }
 
 .list-head {
-  padding: 0 14px 0 16px;
-  gap: 8px;
+  padding: 10px 14px 10px 16px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .list-head__left {
   display: flex;
   align-items: baseline;
   gap: 10px;
+}
+
+.list-head__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.auto-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fa-ink-500);
+  cursor: pointer;
+}
+
+.auto-refresh__label {
+  user-select: none;
+}
+
+.batch-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: var(--fa-radius);
+  background: var(--fa-red-100);
+  border: 1px solid rgba(184, 58, 51, 0.24);
+  font-size: 12px;
+  color: var(--fa-red-700);
+}
+
+.batch-bar__count b {
+  font-weight: 700;
+}
+
+.person-link {
+  color: var(--fa-teal-600);
+  font-weight: 600;
+}
+
+.person-link:hover {
+  color: var(--fa-teal-700);
+  text-decoration: underline;
+}
+
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .list-head__count {

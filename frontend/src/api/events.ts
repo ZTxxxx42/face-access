@@ -47,6 +47,17 @@ export function getEvent(id: string, signal?: AbortSignal): Promise<EventDetail>
   return apiRequest<EventDetail>(`/api/events/${encodeURIComponent(id)}`, { signal })
 }
 
+export function deleteEvent(id: string): Promise<void> {
+  return apiRequest<void>(`/api/events/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export function batchDeleteEvents(ids: string[]): Promise<{ deleted: number }> {
+  return apiRequest<{ deleted: number }>('/api/events/batch-delete', {
+    method: 'POST',
+    json: { ids },
+  })
+}
+
 /** 导出 CSV：带当前筛选条件（忽略分页），由调用方解析文件名并保存 blob。 */
 export async function exportEvents(
   query: EventListQuery,

@@ -36,6 +36,7 @@ EVENT_ORDER_ASC = "occurred_at_asc"
 ALLOWED_EVENT_ORDERS = (EVENT_ORDER_DESC, EVENT_ORDER_ASC)
 
 MAX_EXPORT_BATCH_SIZE = 200
+MAX_BATCH_DELETE_SIZE = 200
 
 #: 通行原因码中文说明（CSV 导出与前端可复用；未知原因码回退为原始码）
 REASON_LABELS_ZH: dict[str, str] = {
@@ -173,6 +174,68 @@ class EventService:
             ) from None
         except MediaStoreError:
             raise
+
+    # ------------------------------------------------------------------
+    # 删除
+    # ------------------------------------------------------------------
+    def delete_event(self, event_id: str) -> None:
+        """删除单条通行事件并尽力清理对应本地抓拍图。"""
+        record = self.get_event(event_id)
+        deleted = self._event.delete(event_id)
+        if not deleted:
+            raise NotFoundAppError("通行事件不存在")
+        self._cleanup_snapshot_file(record.snapshot_path)
+        self._logger.info(
+            "已手动删除通行事件",
+            extra={"event": "event_deleted", "event_id": event_id},
+        )
+
+    def delete_events(self, event_ids: Sequence[str]) -> int:
+        """批量删除通行事件并尽力清理对应本地抓拍图，返回实际删除条数。"""
+        ids = list(
+            dict.fromkeys(
+                item.strip()
+                for item in event_ids
+                if isinstance(item, str) and item.strip()
+            )
+        )
+        if not ids:
+            raise ValidationAppError({"ids": "请至少选择一条要删除的通行事件"})
+        if len(ids) > MAX_BATCH_DELETE_SIZE:
+            raise ValidationAppError(
+                {"ids": f"单次最多批量删除 {MAX_BATCH_DELETE_SIZE} 条通行事件"}
+            )
+        snapshot_paths: list[str] = []
+        for event_id in ids:
+            record = self._event.get(event_id)
+            if record is not None and record.snapshot_path:
+                snapshot_paths.append(record.snapshot_path)
+        deleted = self._event.delete_by_ids(ids)
+        for path in snapshot_paths:
+            self._cleanup_snapshot_file(path)
+        self._logger.info(
+            "已批量删除通行事件",
+            extra={
+                "event": "events_batch_deleted",
+                "requested_count": len(ids),
+                "deleted_count": deleted,
+            },
+        )
+        return deleted
+
+    def _cleanup_snapshot_file(self, snapshot_path: str | None) -> None:
+        if not snapshot_path:
+            return
+        try:
+            self._media.delete(snapshot_path)
+        except Exception as exc:  # noqa: BLE001 - 文件清理失败不阻断记录删除
+            self._logger.warning(
+                "删除事件关联抓拍图失败",
+                extra={
+                    "event": "event_snapshot_cleanup_failed",
+                    "error_type": type(exc).__name__,
+                },
+            )
 
     # ------------------------------------------------------------------
     # CSV 导出
@@ -354,6 +417,7 @@ __all__ = [
     "DECISION_LABELS_ZH",
     "EVENT_ORDER_ASC",
     "EVENT_ORDER_DESC",
+    "MAX_BATCH_DELETE_SIZE",
     "MAX_EXPORT_BATCH_SIZE",
     "REASON_LABELS_ZH",
     "EventQuery",

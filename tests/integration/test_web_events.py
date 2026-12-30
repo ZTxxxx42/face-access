@@ -646,3 +646,78 @@ def test_events_export_audit_log_without_sensitive_data(
     assert "password" not in serialized
     assert "token" not in serialized
     assert "cookie" not in serialized
+
+
+# ---------------------------------------------------------------------------
+# 手动删除与批量删除
+# ---------------------------------------------------------------------------
+def test_delete_event_removes_record_and_snapshot_file(web: WebTestApp) -> None:
+    snap_path = "snapshots/2026/03/01/e-del.jpg"
+    web.components.media.write_bytes(snap_path, b"\xff\xd8\xff\xd9")
+    _insert_event(
+        web,
+        "e-del",
+        BASE_UTC,
+        decision="denied",
+        reason="stranger",
+        similarity=None,
+        snapshot_path=snap_path,
+        snapshot_status="stored",
+    )
+    assert web.components.media.exists(snap_path)
+
+    resp = web.client.delete("/api/events/e-del", headers={"Origin": ORIGIN})
+    assert resp.status_code == 204, resp.text
+    assert web.components.repos.event.get("e-del") is None
+    assert not web.components.media.exists(snap_path)
+
+    # 再次删除返回 404
+    again = web.client.delete("/api/events/e-del", headers={"Origin": ORIGIN})
+    _assert_error(again, status=404, code="not_found")
+
+
+def test_delete_event_requires_origin_header(web: WebTestApp) -> None:
+    _insert_event(web, "e-csrf", BASE_UTC)
+    resp = web.client.delete("/api/events/e-csrf")
+    _assert_error(resp, status=403, code="origin_check_failed")
+    assert web.components.repos.event.get("e-csrf") is not None
+
+
+def test_batch_delete_events_removes_records_and_snapshots(web: WebTestApp) -> None:
+    snap1 = "snapshots/2026/03/01/e-b1.jpg"
+    snap2 = "snapshots/2026/03/01/e-b2.jpg"
+    web.components.media.write_bytes(snap1, b"\xff\xd8\xff\xd9")
+    web.components.media.write_bytes(snap2, b"\xff\xd8\xff\xd9")
+    _insert_event(web, "e-b1", datetime(2026, 3, 1, 1, tzinfo=UTC), snapshot_path=snap1)
+    _insert_event(web, "e-b2", datetime(2026, 3, 1, 2, tzinfo=UTC), snapshot_path=snap2)
+    _insert_event(web, "e-keep", datetime(2026, 3, 1, 3, tzinfo=UTC))
+
+    resp = web.client.post(
+        "/api/events/batch-delete",
+        json={"ids": ["e-b1", "e-b2", "e-missing", "e-b1"]},
+        headers={"Origin": ORIGIN},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"deleted": 2}
+    assert web.components.repos.event.get("e-b1") is None
+    assert web.components.repos.event.get("e-b2") is None
+    assert web.components.repos.event.get("e-keep") is not None
+    assert not web.components.media.exists(snap1)
+    assert not web.components.media.exists(snap2)
+
+
+def test_batch_delete_events_validation_errors(web: WebTestApp) -> None:
+    empty_resp = web.client.post(
+        "/api/events/batch-delete",
+        json={"ids": []},
+        headers={"Origin": ORIGIN},
+    )
+    _assert_error(empty_resp, status=422, code="validation_error")
+
+    too_many = web.client.post(
+        "/api/events/batch-delete",
+        json={"ids": [f"e-{i}" for i in range(201)]},
+        headers={"Origin": ORIGIN},
+    )
+    _assert_error(too_many, status=422, code="validation_error")
+

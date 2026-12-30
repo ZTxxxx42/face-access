@@ -6,7 +6,7 @@
  * - 409 template_limit_reached / 413 / 415 / 503 camera_unavailable|inference_unavailable 分别给出可理解提示；
  * - 删除模板读取 X-Gallery-Reloaded 响应头，未重载时给出警告。
  */
-import { ArrowLeft, Camera, Delete, Edit, Picture, Refresh, Upload } from '@element-plus/icons-vue'
+import { ArrowLeft, Camera, Delete, Edit, Picture, Refresh, Tickets, Upload } from '@element-plus/icons-vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -465,6 +465,11 @@ function goBack(): void {
   void router.push('/persons')
 }
 
+function goPersonEvents(): void {
+  if (!detail.value) return
+  void router.push({ path: '/events', query: { person_id: detail.value.id } })
+}
+
 function retryLoad(): void {
   void load()
 }
@@ -534,6 +539,13 @@ onBeforeUnmount(() => {
             <StatusPill :tone="statusTone" dot>{{ personStatusLabel(detail.status) }}</StatusPill>
           </div>
           <div class="hero__meta">
+            <el-button
+              :icon="Tickets"
+              :disabled="toggling || regBusy"
+              @click="goPersonEvents"
+            >
+              通行记录
+            </el-button>
             <el-button
               :icon="Edit"
               :disabled="toggling || regBusy"

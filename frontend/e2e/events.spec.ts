@@ -125,4 +125,36 @@ test.describe('通行记录', () => {
     expect(exportRequests[0].query.get('decision')).toBeNull()
     expect(exportRequests[0].query.get('order')).toBe('occurred_at_desc')
   })
+
+  test('支持手动单条删除与勾选批量删除通行记录', async ({ page }) => {
+    const api = await mockApi(page)
+
+    await page.goto('/events')
+    const table = page.locator('.events-table')
+    await expect(table).toContainText('张三')
+    await expect(page.locator('.list-head__count')).toContainText('共 4 条')
+
+    // 单条删除：删除第一行
+    const firstRow = table.locator('.el-table__body tbody tr').first()
+    await firstRow.getByRole('button', { name: '删除' }).click()
+    await page.getByRole('button', { name: '确认删除' }).click()
+
+    await expect(page.locator('.el-message--success')).toContainText('已删除该通行记录')
+    await expect(page.locator('.list-head__count')).toContainText('共 3 条')
+
+    // 批量删除：勾选前两行
+    const checkboxes = table.locator('.el-table__body tbody .el-checkbox')
+    await checkboxes.nth(0).click()
+    await checkboxes.nth(1).click()
+
+    const batchBar = page.locator('.batch-bar')
+    await expect(batchBar).toBeVisible()
+    await expect(batchBar).toContainText('已选 2 条')
+    await batchBar.getByRole('button', { name: '批量删除' }).click()
+    await page.getByRole('button', { name: /确认删除（2 条）/ }).click()
+
+    await expect(page.locator('.el-message--success').last()).toContainText('已删除 2 条通行记录')
+    await expect(page.locator('.list-head__count')).toContainText('共 1 条')
+    expect(api.requestsFor('/api/events/batch-delete', 'POST')).toHaveLength(1)
+  })
 })

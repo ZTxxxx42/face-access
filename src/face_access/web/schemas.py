@@ -400,11 +400,27 @@ def parse_event_query(
     )
 
 
+def parse_event_batch_delete_request(data: Mapping[str, Any]) -> list[str]:
+    """解析批量删除通行事件请求体：``{"ids": ["..."]}``。"""
+    raw_ids = data.get("ids")
+    if not isinstance(raw_ids, list) or len(raw_ids) == 0:
+        raise ValidationAppError({"ids": "ids 必须是非空字符串数组"})
+    ids: list[str] = []
+    for index, item in enumerate(raw_ids):
+        if not isinstance(item, str) or not item.strip():
+            raise ValidationAppError({f"ids[{index}]": "事件 ID 必须是非空字符串"})
+        cleaned = item.strip()
+        if cleaned not in ids:
+            ids.append(cleaned)
+    return ids
+
+
 __all__ = [
     "JSON_BODY_LIMIT",
     "MULTIPART_OVERHEAD_BYTES",
     "LoginRequest",
     "PasswordChangeRequest",
+    "parse_event_batch_delete_request",
     "parse_event_query",
     "parse_json_object",
     "parse_login_request",

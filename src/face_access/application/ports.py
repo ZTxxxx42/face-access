@@ -511,6 +511,14 @@ class EventRepository(Protocol):
         """
         ...
 
+    def delete(self, event_id: str) -> bool:
+        """按 ID 删除单条通行事件；不存在返回 False。"""
+        ...
+
+    def delete_by_ids(self, event_ids: Sequence[str]) -> int:
+        """按 ID 列表批量删除通行事件，返回实际删除行数（幂等）。"""
+        ...
+
     def delete_before(self, cutoff: datetime, batch_size: int = 500) -> int:
         """删除 ``occurred_at < cutoff`` 的事件，单次最多 ``batch_size``（1..500）行。
 
