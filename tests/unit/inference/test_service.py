@@ -50,7 +50,9 @@ from face_access.inference.service import (
     _default_create_server,
     _gallery_loop,
     _make_signal_handler,
+    _model_keepalive_loop,
     _pipeline_loop,
+    _resolve_keepalive_targets,
     run_inference_service,
     validate_bind_host,
 )
@@ -1599,3 +1601,116 @@ def test_main_returns_run_failure_code(
     path = _write_config_file(write_config, tmp_path)
     monkeypatch.setattr(inference_main, "run_inference_service", lambda settings: 1)
     assert inference_main.main(["--config", str(path)]) == 1
+
+
+# --------------------------------------------------------------------------- CUDA 模型保活
+
+
+class _StubModel:
+    def __init__(
+        self,
+        *,
+        providers: tuple[str, ...] = ("CUDAExecutionProvider", "CPUExecutionProvider"),
+        error: Exception | None = None,
+    ) -> None:
+        self.providers = providers
+        self.error = error
+        self.warmups: list[int] = []
+        self.version = EMBEDDER_VERSION
+        self.dim = DIM
+
+    def warmup(self, repeats: int = 3) -> None:
+        self.warmups.append(repeats)
+        if self.error is not None:
+            raise self.error
+
+
+def test_resolve_keepalive_targets_only_selects_cuda_models_with_warmup() -> None:
+    cuda_detector = _StubModel()
+    cpu_embedder = _StubModel(providers=("CPUExecutionProvider",))
+    models = SimpleNamespace(detector=cuda_detector, embedder=cpu_embedder)
+    assert _resolve_keepalive_targets(models) == (cuda_detector,)
+
+    models = SimpleNamespace(detector=_StubModel(), embedder=_StubModel())
+    assert len(_resolve_keepalive_targets(models)) == 2
+
+    # 无 providers / 无 warmup 的假模型或纯 CPU 模型不启用保活
+    plain = SimpleNamespace(detector=FakeFaceDetector(), embedder=FakeFaceEmbedder())
+    assert _resolve_keepalive_targets(plain) == ()
+
+    class _NoWarmup:
+        providers = ("CUDAExecutionProvider",)
+
+    assert _resolve_keepalive_targets(SimpleNamespace(detector=_NoWarmup(), embedder=None)) == ()
+
+
+def test_model_keepalive_loop_warms_up_under_lock_and_survives_failure() -> None:
+    logger, logs = make_test_logger("keepalive")
+    ok_model = _StubModel()
+    bad_model = _StubModel(error=RuntimeError("CUDA failure 999"))
+    stop_event = threading.Event()
+    lock = threading.Lock()
+    thread = threading.Thread(
+        target=_model_keepalive_loop,
+        kwargs={
+            "targets": (bad_model, ok_model),
+            "inference_lock": lock,
+            "stop_event": stop_event,
+            "interval": 0.002,
+            "logger": logger,
+        },
+        name="test-keepalive",
+        daemon=True,
+    )
+    thread.start()
+    try:
+        wait_until(lambda: len(ok_model.warmups) >= 3, message="保活推理未执行")
+    finally:
+        stop_event.set()
+        thread.join(timeout=2.0)
+    assert not thread.is_alive()
+    assert all(repeats == 1 for repeats in ok_model.warmups)
+    failures = logs.events("model_keepalive_failed")
+    assert failures
+    assert "CUDA failure 999" in failures[0].error
+
+
+def test_service_keepalive_runs_for_cuda_models_and_stops_cleanly(
+    write_config: Any, tmp_path: Path
+) -> None:
+    models = make_models()
+    detector = _StubModel()
+    embedder = _StubModel()
+    models.detector = detector
+    models.embedder = embedder
+    stack = build_service_stack(
+        tmp_path,
+        write_config,
+        models=models,
+        deps_overrides={
+            "model_keepalive_interval_seconds": 0.005,
+            "stats_log_interval_seconds": 3600.0,
+        },
+    )
+    run = start_service(stack)
+    wait_until(
+        lambda: len(detector.warmups) >= 2 and len(embedder.warmups) >= 2,
+        message="服务未启动 CUDA 保活",
+    )
+    assert any(t.name == "inference-keepalive" for t in threading.enumerate())
+    stack.stop_event.set()
+    assert run.join(timeout=5.0) == 0
+    assert not any(
+        thread.name.startswith("inference-") for thread in threading.enumerate()
+    )
+
+
+def test_service_keepalive_disabled_for_non_cuda_models(
+    write_config: Any, tmp_path: Path
+) -> None:
+    stack = build_service_stack(tmp_path, write_config)
+    run = start_service(stack)
+    wait_until(lambda: stack.pipeline.stats().frames_processed >= 1)
+    assert not any(t.name == "inference-keepalive" for t in threading.enumerate())
+    stack.stop_event.set()
+    assert run.join(timeout=5.0) == 0

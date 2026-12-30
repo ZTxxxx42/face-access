@@ -5,10 +5,14 @@
 1. 校验推理服务只绑定 ``127.0.0.1``（内部 HTTP 无鉴权，禁止对外暴露）；
 2. 校验数据库 schema 版本（迁移由 Web 服务独占执行，不匹配立即以中文错误退出）；
 3. 组装数据库/仓储/媒体存储/模型/底库/活体/执行器/对齐器/流水线/内部 HTTP；
-4. 启动三个后台线程与 uvicorn 事件循环线程：
+4. 启动四个后台线程与 uvicorn 事件循环线程：
    - 采集线程：``source.read()`` → ``FrameHub.publish``，异常记日志并自动重试不崩溃；
    - 流水线线程：按 ``pipeline.detect_fps`` 节流取最新帧 → ``pipeline.process_frame``；
    - 底库轮询线程：``gallery.poll_forever`` 兜底重载；
+   - CUDA 保活线程：仅当检测/特征模型使用 ``CUDAExecutionProvider`` 时，每
+     ``model_keepalive_interval_seconds`` 在 ``inference_lock`` 下执行一次
+     最小 warmup，防止 GPU 长时间无推理时驱动回收 CUDA 上下文（摄像头初始化
+     阻塞、夜间无人通过等空闲场景）；
 5. 处理 SIGINT/SIGTERM，按 ``stop_event → hub.close → source.close → 置 uvicorn
    should_exit → join 线程 → db.dispose`` 的顺序优雅关闭（总预算小于 systemd
    ``TimeoutStopSec=20``）；
@@ -103,6 +107,7 @@ class ServiceDependencies:
     gallery_init_retry_delay_s: float = 0.5
     capture_error_retry_delay_s: float | None = None
     stats_log_interval_seconds: float = 60.0
+    model_keepalive_interval_seconds: float = 10.0
     join_timeout_seconds: float = 3.0
     shutdown_budget_seconds: float = 12.0
     uvicorn_graceful_shutdown_seconds: float = 3.0
@@ -626,6 +631,22 @@ def run_inference_service(
             name="inference-gallery",
             daemon=True,
         )
+        keepalive_targets = _resolve_keepalive_targets(models)
+        keepalive_interval = float(deps.model_keepalive_interval_seconds)
+        keepalive_thread: threading.Thread | None = None
+        if keepalive_targets and keepalive_interval > 0:
+            keepalive_thread = threading.Thread(
+                target=_model_keepalive_loop,
+                kwargs={
+                    "targets": keepalive_targets,
+                    "inference_lock": inference_lock,
+                    "stop_event": stop_event,
+                    "interval": keepalive_interval,
+                    "logger": logger,
+                },
+                name="inference-keepalive",
+                daemon=True,
+            )
         server_thread = threading.Thread(
             target=_run_server,
             name="inference-http",
@@ -676,7 +697,11 @@ def run_inference_service(
             camera_source_type=str(config.camera.source_type),
             detect_fps=float(config.pipeline.detect_fps),
         )
-        for thread in (capture_thread, pipeline_thread, gallery_thread, server_thread):
+        start_threads = [capture_thread, pipeline_thread, gallery_thread]
+        if keepalive_thread is not None:
+            start_threads.append(keepalive_thread)
+        start_threads.append(server_thread)
+        for thread in start_threads:
             thread.start()
 
         stats_interval = float(deps.stats_log_interval_seconds)
@@ -757,6 +782,7 @@ def run_inference_service(
             pipeline_thread=pipeline_thread,
             capture_thread=capture_thread,
             gallery_thread=gallery_thread,
+            keepalive_thread=keepalive_thread,
             database=database,
             logger=logger,
             monotonic=deps.monotonic,
@@ -768,6 +794,52 @@ def run_inference_service(
                 signal.signal(sig, handler)
 
     return exit_code
+
+
+def _resolve_keepalive_targets(models: Any) -> tuple[Any, ...]:
+    """返回使用 CUDA EP 且支持 warmup 的模型对象（检测器优先，其次特征模型）。"""
+    targets: list[Any] = []
+    for attr in ("detector", "embedder"):
+        model = getattr(models, attr, None)
+        if model is None or not callable(getattr(model, "warmup", None)):
+            continue
+        try:
+            providers = tuple(getattr(model, "providers", ()) or ())
+        except Exception:  # noqa: BLE001 - 属性异常按非 CUDA 处理
+            providers = ()
+        if "CUDAExecutionProvider" in providers:
+            targets.append(model)
+    return tuple(targets)
+
+
+def _model_keepalive_loop(
+    *,
+    targets: tuple[Any, ...],
+    inference_lock: threading.Lock,
+    stop_event: threading.Event,
+    interval: float,
+    logger: logging.Logger,
+) -> None:
+    """定期执行最小推理，维持 CUDA 上下文存活；异常只告警不中断服务。"""
+    while not stop_event.wait(interval):
+        if stop_event.is_set():
+            break
+        for target in targets:
+            if stop_event.is_set():
+                break
+            try:
+                with inference_lock:
+                    target.warmup(repeats=1)
+            except Exception as exc:  # noqa: BLE001 - 保活失败不影响主流程
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "model_keepalive_failed",
+                    "CUDA 模型保活推理失败",
+                    model=target.__class__.__name__,
+                    error_type=exc.__class__.__name__,
+                    error=redact_text(str(exc)),
+                )
 
 
 def _make_signal_handler(
@@ -801,6 +873,7 @@ def _shutdown_service(
     pipeline_thread: threading.Thread,
     capture_thread: threading.Thread,
     gallery_thread: threading.Thread,
+    keepalive_thread: threading.Thread | None,
     database: Any,
     logger: logging.Logger,
     monotonic: Callable[[], float],
@@ -826,6 +899,7 @@ def _shutdown_service(
         (pipeline_thread, "pipeline"),
         (capture_thread, "capture"),
         (gallery_thread, "gallery"),
+        (keepalive_thread, "keepalive"),
     ):
         if thread is None or not thread.is_alive():
             continue

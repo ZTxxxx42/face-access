@@ -12,6 +12,10 @@
 
 - **Windows 本地一键启动脚本**（`scripts/start.ps1`）：一行命令按顺序启动 Web 管理服务与推理服务（先等待 Web `/api/healthz` 就绪，再启动推理并等待 `/internal/health` 就绪与摄像头进入 `streaming`）；自动前置 CUDA 运行库目录到 `PATH`、用环境变量覆盖高位端口（默认 Web `18000` / 推理 `18100`，`internal_base_url` 同步），首次启动且未提供口令时自动生成随机初始管理员口令（已初始化则忽略），启动前执行 `--check-config` 自检，日志写入 `%TEMP%\face-access-run\`，支持 `-Status` / `-Stop` / `-Restart` 及 `-WebPort` / `-InferencePort` / `-Config` / `-InitialPassword` / `-TimeoutSeconds` 参数；`README.md` 新增“本地开发一键启动（Windows）”说明。
 
+### Fixed
+
+- **推理服务 CUDA 闲置失效**：当检测/特征模型使用 `CUDAExecutionProvider` 时，推理服务新增后台保活线程（`inference-keepalive`），每 `model_keepalive_interval_seconds`（默认 10 秒）在 `inference_lock` 下执行一次最小 warmup，避免摄像头初始化阻塞或长时间无人通行等空闲场景下 GPU 驱动回收 CUDA 上下文，导致后续每帧推理持续报 `CUDA failure 999` / `cuDNN failure 4000` 且流水线进入 `degraded`；纯 CPU 模型不启用，保活异常仅记 `model_keepalive_failed` 告警不中断服务。
+
 ## [2.0.0] - 2026-12-29
 
 检测模型由 YOLO 切换为 InsightFace SCRFD（`det_500m.onnx` + `w600k_mbf.onnx` 官方配对），模型清单升至 schema v2，项目与仓库统一更名为 `face-access`；新增离线识别评测脚本与完整 SCRFD + ArcFace 离线/GPU 端到端实测记录，并补齐非技术演示指南与反向代理 HTTPS 部署指引。
